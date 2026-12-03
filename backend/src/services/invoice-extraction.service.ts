@@ -100,7 +100,13 @@ ${document.extractedText}
   }
 
   // 5. Validate the result in our own application as well.
-  const invoiceData = invoiceExtractionSchema.parse(response.output_parsed);
+  const parsedInvoice = invoiceExtractionSchema.parse(response.output_parsed);
+  const invoiceData = {
+    ...parsedInvoice,
+    currency:
+      parsedInvoice.currency?.trim().toUpperCase() ||
+      inferCurrencyFromText(document.extractedText),
+  };
 
   // 6. Save the invoice and update the document status.
   const invoice = await prisma.$transaction(async (transaction) => {
@@ -193,4 +199,20 @@ ${document.extractedText}
   });
 
   return invoiceData;
+}
+
+function inferCurrencyFromText(text: string): string | null {
+  if (/\bINR\b|₹|\bRs\.?\b|\bGSTIN\b/i.test(text)) {
+    return "INR";
+  }
+  if (/\bUSD\b|\$/i.test(text)) {
+    return "USD";
+  }
+  if (/\bEUR\b|€/i.test(text)) {
+    return "EUR";
+  }
+  if (/\bGBP\b|£/i.test(text)) {
+    return "GBP";
+  }
+  return null;
 }
