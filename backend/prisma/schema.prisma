@@ -18,6 +18,7 @@ model Document {
   reviewTasks ReviewTask[]
   pageCount Int?
   extractedAt DateTime?
+  deletedAt  DateTime?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
    invoice       Invoice?

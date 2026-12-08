@@ -65,16 +65,40 @@ export async function extractDocumentText(documentId: string) {
     );
   }
 
-  const updatedDocument = await prisma.document.update({
-    where: {
-      id: document.id,
-    },
-    data: {
-      extractedText,
-      pageCount: parsedPdf.numpages,
-      extractedAt: new Date(),
-      status: "TEXT_EXTRACTED",
-    },
+  const updatedDocument = await prisma.$transaction(async (tx) => {
+    const doc = await tx.document.update({
+      where: {
+        id: document.id,
+      },
+      data: {
+        extractedText,
+        pageCount: parsedPdf.numpages,
+        extractedAt: new Date(),
+        status: "TEXT_EXTRACTED",
+      },
+    });
+
+    // Invalidate stale downstream validation and PO match when PDF text is re-extracted.
+    const existingInvoice = await tx.invoice.findUnique({
+      where: { documentId: document.id },
+      select: { id: true },
+    });
+
+    if (existingInvoice) {
+      await tx.purchaseOrderMatch.deleteMany({
+        where: { invoiceId: existingInvoice.id },
+      });
+      await tx.invoice.update({
+        where: { id: existingInvoice.id },
+        data: {
+          validationPassed: null,
+          validationDecision: null,
+          validatedAt: null,
+        },
+      });
+    }
+
+    return doc;
   });
 
   await createAuditLog({

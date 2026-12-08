@@ -4,11 +4,17 @@ export interface OverviewDocuments {
   total: number;
   uploaded: number;
   processing: number;
+  textExtracted?: number;
+  aiExtracted?: number;
+  validationPassed?: number;
   completed: number;
+  poMatched?: number;
   reviewRequired: number;
+  correctionRequired?: number;
   approved: number;
   rejected: number;
   failed: number;
+  statusCounts?: Record<string, number>;
 }
 
 export interface OverviewReviews {

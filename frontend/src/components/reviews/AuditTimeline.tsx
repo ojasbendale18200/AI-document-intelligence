@@ -7,6 +7,7 @@ import type { AuditLog } from "@/src/types/audit";
 interface AuditTimelineProps {
   documentId: string;
   initialLogs?: AuditLog[];
+  refreshKey?: string | number;
 }
 
 interface TimelineItemDisplay {
@@ -257,6 +258,7 @@ function mapLogToTimeline(log: AuditLog): TimelineItemDisplay {
 export default function AuditTimeline({
   documentId,
   initialLogs,
+  refreshKey,
 }: AuditTimelineProps) {
   const [logs, setLogs] = useState<AuditLog[]>(initialLogs ?? []);
   const [loading, setLoading] = useState(!initialLogs);
@@ -287,7 +289,7 @@ export default function AuditTimeline({
     return () => {
       cancelled = true;
     };
-  }, [documentId]);
+  }, [documentId, refreshKey]);
 
   // If real logs exist, map them; otherwise use sample events matching the UI
   const items: TimelineItemDisplay[] =

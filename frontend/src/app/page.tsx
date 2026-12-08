@@ -1,50 +1,55 @@
 "use client";
 
-import { ChangeEvent, useCallback, useEffect, useState } from "react";
+import {
+  ChangeEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useRouter } from "next/navigation";
+import BannerAlert from "@/src/components/ui/BannerAlert";
+import ConfirmModal from "@/src/components/ui/ConfirmModal";
+import DocumentUploadCard from "@/src/components/documents/DocumentUploadCard";
+import DocumentsTable from "@/src/components/documents/DocumentsTable";
+import {
+  getDocuments,
+  uploadDocument,
+  deleteDocument,
+  processDocumentWorkflow,
+} from "@/src/lib/api/documents";
+import type { DocumentRecord } from "@/src/types/document";
 
-type DocumentRecord = {
-  id: string;
-  filename: string;
-  storageKey: string;
-  mimeType: string;
-  size: number;
-  status: string;
-  createdAt: string;
-  updatedAt: string;
-};
+export default function DocumentsPage() {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-type ApiResponse = {
-  success: boolean;
-  message?: string;
-  data?: DocumentRecord[];
-};
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5000";
-
-export default function Home() {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [message, setMessage] = useState("");
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DocumentRecord | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [banner, setBanner] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   const loadDocuments = useCallback(async () => {
     try {
       setLoading(true);
-
-      const response = await fetch(`${API_BASE_URL}/api/documents`);
-      const result: ApiResponse = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Failed to load documents");
-      }
-
-      setDocuments(result.data ?? []);
+      const data = await getDocuments();
+      setDocuments(data);
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Something went wrong",
-      );
+      setBanner({
+        type: "error",
+        text:
+          error instanceof Error ? error.message : "Failed to load documents.",
+      });
     } finally {
       setLoading(false);
     }
@@ -55,195 +60,184 @@ export default function Home() {
   }, [loadDocuments]);
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    setMessage("");
-
+    setBanner(null);
     const file = event.target.files?.[0];
-
     if (!file) {
       setSelectedFile(null);
       return;
     }
-
     if (file.type !== "application/pdf") {
-      setMessage("Please select a PDF file.");
+      setBanner({ type: "error", text: "Please select a valid PDF file." });
       setSelectedFile(null);
       event.target.value = "";
       return;
     }
-
     if (file.size > 10 * 1024 * 1024) {
-      setMessage("The PDF must be 10 MB or smaller.");
+      setBanner({ type: "error", text: "The PDF must be 10 MB or smaller." });
       setSelectedFile(null);
       event.target.value = "";
       return;
     }
-
     setSelectedFile(file);
   }
 
-  async function handleUpload() {
+  function clearSelectedFile() {
+    setSelectedFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  async function handleUpload(runWorkflowAfter: boolean) {
     if (!selectedFile) {
-      setMessage("Please select a PDF before uploading.");
+      setBanner({
+        type: "error",
+        text: "Please select a PDF before uploading.",
+      });
       return;
     }
 
     try {
       setUploading(true);
-      setMessage("");
+      setBanner(null);
+      const uploaded = await uploadDocument(selectedFile);
+      clearSelectedFile();
 
-      const formData = new FormData();
-      formData.append("file", selectedFile);
-
-      const response = await fetch(`${API_BASE_URL}/api/documents/upload`, {
-        method: "POST",
-        body: formData,
-      });
-
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Upload failed");
+      if (runWorkflowAfter) {
+        setProcessingId(uploaded.id);
+        await processDocumentWorkflow(uploaded.id);
+        setBanner({
+          type: "success",
+          text: `"${uploaded.filename}" uploaded and processed through the AI pipeline.`,
+        });
+        await loadDocuments();
+        router.push(`/documents/${uploaded.id}`);
+        return;
       }
 
-      setMessage("PDF uploaded successfully.");
-      setSelectedFile(null);
-
+      setBanner({
+        type: "success",
+        text: `"${uploaded.filename}" uploaded successfully.`,
+      });
       await loadDocuments();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Upload failed");
+      setBanner({
+        type: "error",
+        text: error instanceof Error ? error.message : "Upload failed.",
+      });
     } finally {
       setUploading(false);
+      setProcessingId(null);
     }
   }
 
-  function formatFileSize(size: number) {
-    if (size < 1024) return `${size} B`;
-    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-
-    return `${(size / (1024 * 1024)).toFixed(2)} MB`;
+  async function handleRunPipeline(doc: DocumentRecord) {
+    try {
+      setProcessingId(doc.id);
+      setBanner(null);
+      await processDocumentWorkflow(doc.id);
+      setBanner({
+        type: "success",
+        text: `Processing pipeline completed for "${doc.filename}".`,
+      });
+      await loadDocuments();
+    } catch (error) {
+      setBanner({
+        type: "error",
+        text:
+          error instanceof Error ? error.message : "Workflow execution failed.",
+      });
+    } finally {
+      setProcessingId(null);
+    }
   }
 
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    try {
+      setDeletingId(target.id);
+      await deleteDocument(target.id);
+      setDeleteTarget(null);
+      setBanner({
+        type: "success",
+        text: `"${target.filename}" has been archived.`,
+      });
+      await loadDocuments();
+    } catch (error) {
+      setBanner({
+        type: "error",
+        text: error instanceof Error ? error.message : "Delete failed.",
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const filteredDocuments = useMemo(() => {
+    return documents.filter((doc) => {
+      const matchesSearch = doc.filename
+        .toLowerCase()
+        .includes(searchQuery.trim().toLowerCase());
+      const matchesStatus =
+        statusFilter === "ALL" || doc.status === statusFilter;
+      return matchesSearch && matchesStatus;
+    });
+  }, [documents, searchQuery, statusFilter]);
+
   return (
-    <main className="min-h-screen bg-slate-50 px-6 py-10 text-slate-900">
-      {" "}
-      <div className="mx-auto max-w-5xl">
-        {" "}
-        <header className="mb-8">
-          {" "}
-          <p className="text-sm font-semibold uppercase tracking-wider text-blue-700">
-            AI Document Intelligence{" "}
-          </p>
-          <h1 className="mt-2 text-3xl font-bold">Document Dashboard</h1>
-          <p className="mt-2 text-slate-600">Upload and manage invoice PDFs.</p>
-        </header>
-        <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-xl font-semibold">Upload a PDF invoice</h2>
-
-          <p className="mt-2 text-sm text-slate-600">
-            Select a PDF file up to 10 MB.
-          </p>
-
-          <input
-            type="file"
-            accept="application/pdf,.pdf"
-            onChange={handleFileChange}
-            className="mt-5 block w-full rounded-lg border border-slate-300 p-3 text-sm"
-          />
-
-          {selectedFile && (
-            <p className="mt-3 text-sm text-slate-600">
-              Selected: {selectedFile.name} ({formatFileSize(selectedFile.size)}
-              )
-            </p>
-          )}
-
-          <button
-            type="button"
-            onClick={handleUpload}
-            disabled={!selectedFile || uploading}
-            className="mt-4 rounded-lg bg-blue-700 px-5 py-3 font-medium text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {uploading ? "Uploading..." : "Upload PDF"}
-          </button>
-
-          {message && (
-            <p role="status" className="mt-4 text-sm text-slate-700">
-              {message}
-            </p>
-          )}
-        </section>
-        <section className="mt-8 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="mb-5 flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Uploaded documents</h2>
-
-            <button
-              type="button"
-              onClick={() => void loadDocuments()}
-              className="text-sm font-medium text-blue-700 hover:underline"
-            >
-              Refresh
-            </button>
-          </div>
-
-          {loading ? (
-            <p className="text-slate-600">Loading documents...</p>
-          ) : documents.length === 0 ? (
-            <p className="text-slate-600">No documents uploaded yet.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-3 pr-4 font-medium">Filename</th>
-                    <th className="py-3 pr-4 font-medium">Size</th>
-                    <th className="py-3 pr-4 font-medium">Status</th>
-                    <th className="py-3 pr-4 font-medium">Uploaded</th>
-                    <th className="py-3 text-right font-medium">Action</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {documents.map((document) => (
-                    <tr
-                      key={document.id}
-                      className="border-b border-slate-100 last:border-0"
-                    >
-                      <td className="py-4 pr-4 font-medium">
-                        {document.filename}
-                      </td>
-
-                      <td className="py-4 pr-4">
-                        {formatFileSize(document.size)}
-                      </td>
-
-                      <td className="py-4 pr-4">
-                        <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
-                          {document.status}
-                        </span>
-                      </td>
-
-                      <td className="py-4 pr-4">
-                        {new Date(document.createdAt).toLocaleString()}
-                      </td>
-
-                      <td className="py-4 text-right">
-                        <a
-                          href={`${API_BASE_URL}/api/documents/${document.id}/download`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-medium text-blue-700 hover:underline"
-                        >
-                          Download
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+    <div className="space-y-6 pb-10">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+          Document Dashboard
+        </h1>
+        <p className="text-sm text-slate-500 mt-1">
+          Upload invoice PDFs, run text &amp; AI extraction, validate totals,
+          and trigger PO matching.
+        </p>
       </div>
-    </main>
+
+      {banner && <BannerAlert type={banner.type} text={banner.text} />}
+
+      <DocumentUploadCard
+        fileInputRef={fileInputRef}
+        selectedFile={selectedFile}
+        uploading={uploading}
+        processingId={processingId}
+        onFileChange={handleFileChange}
+        onUpload={(runAfter) => void handleUpload(runAfter)}
+      />
+
+      <DocumentsTable
+        documents={filteredDocuments}
+        loading={loading}
+        processingId={processingId}
+        searchQuery={searchQuery}
+        statusFilter={statusFilter}
+        onSearchChange={setSearchQuery}
+        onStatusFilterChange={setStatusFilter}
+        onRefresh={() => void loadDocuments()}
+        onRunPipeline={(doc) => void handleRunPipeline(doc)}
+        onRequestDelete={setDeleteTarget}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Document?"
+        confirmLabel="Confirm Delete"
+        loading={deletingId !== null}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+        description={
+          deleteTarget && (
+            <>
+              Are you sure you want to delete{" "}
+              <strong className="text-slate-900">{deleteTarget.filename}</strong>
+              ? This will archive the document from your active list while
+              preserving associated invoice data, review tasks, and audit
+              history.
+            </>
+          )
+        }
+      />
+    </div>
   );
 }

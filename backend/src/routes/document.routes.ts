@@ -10,14 +10,32 @@ import { fileTypeFromFile } from "file-type";
 import { documentStorageDirectory, uploadPdf } from "../config/multer.js";
 import path from "node:path";
 import { createAuditLog } from "../services/audit.service.js";
+import { invoiceProcessingGraph } from "../workflows/invoice-processing/invoice-processing.graph.js";
 
 const router = Router();
 
 // GET /api/documents
-// Retrieve all documents.
+// Retrieve all non-deleted documents with stage progress metadata.
 router.get("/", async (_req, res, next) => {
   try {
     const documents = await prisma.document.findMany({
+      where: {
+        deletedAt: null,
+      },
+      include: {
+        invoice: {
+          select: {
+            id: true,
+            validatedAt: true,
+            purchaseOrderMatch: {
+              select: {
+                id: true,
+                status: true,
+              },
+            },
+          },
+        },
+      },
       orderBy: {
         createdAt: "desc",
       },
@@ -78,6 +96,20 @@ router.post(
           storageKey: req.file.filename,
           mimeType: detectedType.mime,
           size: req.file.size,
+        },
+      });
+
+      await createAuditLog({
+        documentId: document.id,
+        action: "INVOICE_UPLOADED",
+        entityType: "DOCUMENT",
+        entityId: document.id,
+        actorType: "USER",
+        description: `Invoice ${document.filename} uploaded successfully`,
+        metadata: {
+          filename: document.filename,
+          size: document.size,
+          mimeType: document.mimeType,
         },
       });
 
@@ -153,7 +185,7 @@ router.get("/:id/download", async (req, res, next) => {
       },
     });
 
-    if (!document) {
+    if (!document || document.deletedAt) {
       res.status(404).json({
         success: false,
         message: "Document not found",
@@ -174,17 +206,81 @@ router.get("/:id/download", async (req, res, next) => {
   }
 });
 
+// POST /api/documents/:id/process
+// Trigger the full LangGraph invoice processing workflow for a document.
+router.post("/:id/process", async (req, res, next) => {
+  try {
+    const documentId = req.params.id;
+    const existing = await prisma.document.findUnique({
+      where: { id: documentId },
+      select: { id: true, filename: true, status: true },
+    });
+
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        message: "Document not found",
+      });
+      return;
+    }
+
+    const threadId = `invoice-${documentId}`;
+    const workflowResult = await invoiceProcessingGraph.invoke(
+      { documentId },
+      { configurable: { thread_id: threadId } },
+    );
+
+    const updatedDocument = await prisma.document.findUnique({
+      where: { id: documentId },
+      include: {
+        invoice: {
+          include: {
+            purchaseOrderMatch: true,
+          },
+        },
+        reviewTasks: {
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Document processing workflow executed",
+      data: {
+        document: updatedDocument,
+        threadId,
+        workflowResult,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // GET /api/documents/:id
-// Retrieve one document.
+// Retrieve one document with extracted invoice and review tasks.
 router.get("/:id", async (req, res, next) => {
   try {
     const document = await prisma.document.findUnique({
       where: {
         id: req.params.id,
       },
+      include: {
+        invoice: {
+          include: {
+            purchaseOrderMatch: true,
+          },
+        },
+        reviewTasks: {
+          orderBy: {
+            createdAt: "desc",
+          },
+        },
+      },
     });
 
-    if (!document) {
+    if (!document || document.deletedAt) {
       res.status(404).json({
         success: false,
         message: "Document not found",
@@ -266,14 +362,43 @@ router.patch("/:id", async (req, res, next) => {
 });
 
 // DELETE /api/documents/:id
-// Delete a document record.
+// Soft-delete a document record so associated invoice, review, and audit records remain intact.
 router.delete("/:id", async (req, res, next) => {
   try {
-    await prisma.document.delete({
+    const existing = await prisma.document.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, filename: true, deletedAt: true },
+    });
+
+    if (!existing || existing.deletedAt) {
+      res.status(404).json({
+        success: false,
+        message: "Document not found",
+      });
+      return;
+    }
+
+    await prisma.document.update({
       where: {
         id: req.params.id,
       },
+      data: {
+        deletedAt: new Date(),
+      },
     });
+
+    await createAuditLog({
+      documentId: existing.id,
+      action: "DOCUMENT_DELETED",
+      entityType: "DOCUMENT",
+      entityId: existing.id,
+      actorType: "USER",
+      description: `Document ${existing.filename} was archived (soft deleted)`,
+      metadata: {
+        filename: existing.filename,
+      },
+    });
+
     res.status(200).json({
       success: true,
       message: "Document deleted successfully",

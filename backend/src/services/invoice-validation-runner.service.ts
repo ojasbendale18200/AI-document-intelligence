@@ -56,8 +56,14 @@ export async function runInvoiceValidation(documentId: string) {
 
   const result = validateInvoice(invoiceData);
 
-  // Save the validation result.
+  // Save the validation result and invalidate any stale PO match.
   await prisma.$transaction(async (transaction) => {
+    await transaction.purchaseOrderMatch.deleteMany({
+      where: {
+        invoiceId: invoiceRecord.id,
+      },
+    });
+
     await transaction.invoice.update({
       where: {
         documentId,

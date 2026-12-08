@@ -1,6 +1,7 @@
 import { zodTextFormat } from "openai/helpers/zod";
 
 import openai from "../config/openai.js";
+import { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
 
 import {
@@ -163,6 +164,17 @@ ${document.extractedText}
         totalAmount: invoiceData.totalAmount,
 
         paymentTerms: invoiceData.paymentTerms,
+        validationPassed: null,
+        validationDecision: null,
+        validationIssues: Prisma.DbNull,
+        validatedAt: null,
+      },
+    });
+
+    // Invalidate any stale PO match when AI extraction is re-run.
+    await transaction.purchaseOrderMatch.deleteMany({
+      where: {
+        invoiceId: inv.id,
       },
     });
 

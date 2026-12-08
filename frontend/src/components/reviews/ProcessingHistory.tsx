@@ -9,6 +9,7 @@ import type {
 
 interface ProcessingHistoryProps {
   documentId: string;
+  refreshKey?: string | number;
 }
 
 /* ── Step name → Display name mapping ──────── */
@@ -111,6 +112,12 @@ function getStatusBadge(status: string) {
         bg: "bg-emerald-100",
         text: "text-emerald-700",
       };
+    case "WAITING_FOR_REVIEW":
+      return {
+        label: "Waiting for Review",
+        bg: "bg-amber-100",
+        text: "text-amber-700",
+      };
     case "PROCESSING":
       return {
         label: "In Progress",
@@ -140,11 +147,37 @@ function getStatusBadge(status: string) {
   }
 }
 
-function getOverallStatus(steps: ProcessingStep[]): string {
-  if (steps.some((s) => s.status === "PROCESSING")) return "PROCESSING";
-  if (steps.some((s) => s.status === "FAILED")) return "FAILED";
-  if (steps.every((s) => s.status === "COMPLETED" || s.status === "SKIPPED"))
+function getOverallStatus(
+  steps: ProcessingStep[],
+  currentStatus?: string
+): string {
+  const hasComplete = steps.some(
+    (s) => s.stepName === "complete" && s.status === "COMPLETED"
+  );
+  if (
+    hasComplete ||
+    currentStatus === "COMPLETED" ||
+    currentStatus === "APPROVED" ||
+    currentStatus === "PO_MATCHED"
+  ) {
     return "COMPLETED";
+  }
+  if (
+    currentStatus === "REVIEW_REQUIRED" ||
+    currentStatus === "CORRECTION_REQUIRED" ||
+    steps.some((s) => s.stepName === "humanReview" && s.status === "PROCESSING")
+  ) {
+    return "WAITING_FOR_REVIEW";
+  }
+  if (steps.some((s) => s.status === "FAILED") || currentStatus === "FAILED") {
+    return "FAILED";
+  }
+  if (steps.some((s) => s.status === "PROCESSING") || currentStatus === "PROCESSING") {
+    return "PROCESSING";
+  }
+  if (steps.every((s) => s.status === "COMPLETED" || s.status === "SKIPPED")) {
+    return "COMPLETED";
+  }
   return "PROCESSING";
 }
 
@@ -261,6 +294,7 @@ const SAMPLE_STEPS: ProcessingStep[] = [
 
 export default function ProcessingHistory({
   documentId,
+  refreshKey,
 }: ProcessingHistoryProps) {
   const [data, setData] = useState<ProcessingHistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -294,10 +328,17 @@ export default function ProcessingHistory({
     return () => {
       cancelled = true;
     };
-  }, [documentId]);
+  }, [documentId, refreshKey]);
 
-  const steps: ProcessingStep[] =
+  const rawSteps: ProcessingStep[] =
     data && data.steps.length > 0 ? data.steps : SAMPLE_STEPS;
+
+  // Focus on the latest workflow run (from the most recent extractText onward)
+  const lastRunStartIdx = rawSteps.reduce(
+    (idx, s, i) => (s.stepName === "extractText" ? i : idx),
+    -1
+  );
+  const steps = lastRunStartIdx >= 0 ? rawSteps.slice(lastRunStartIdx) : rawSteps;
 
   // Keep only the meaningful pipeline steps (deduplicate by stepName, keep latest)
   const pipelineOrder = [
@@ -319,7 +360,9 @@ export default function ProcessingHistory({
     })
     .filter((s): s is ProcessingStep => s !== null);
 
-  const overall = getOverallStatus(orderedSteps);
+  const overall =
+    data?.workflowStatus ??
+    getOverallStatus(orderedSteps, data?.currentStatus);
   const overallBadge = getStatusBadge(overall);
 
   // Calculate totals

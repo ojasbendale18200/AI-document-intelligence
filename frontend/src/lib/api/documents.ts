@@ -1,3 +1,5 @@
+import type { DocumentRecord } from "@/src/types/document";
+
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 
@@ -6,7 +8,7 @@ export async function getDocumentPdf(documentId: string): Promise<Blob> {
     `${API_BASE_URL}/api/documents/${documentId}/download`,
     {
       cache: "no-store",
-    },
+    }
   );
 
   if (!response.ok) {
@@ -20,4 +22,110 @@ export async function getDocumentPdf(documentId: string): Promise<Blob> {
   }
 
   return blob;
+}
+
+export async function getDocuments(): Promise<DocumentRecord[]> {
+  const res = await fetch(`${API_BASE_URL}/api/documents`, {
+    cache: "no-store",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Failed to load documents");
+  }
+  return json.data ?? [];
+}
+
+export async function getDocumentById(id: string): Promise<DocumentRecord> {
+  const res = await fetch(`${API_BASE_URL}/api/documents/${id}`, {
+    cache: "no-store",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Document not found");
+  }
+  return json.data;
+}
+
+export async function uploadDocument(file: File): Promise<DocumentRecord> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const res = await fetch(`${API_BASE_URL}/api/documents/upload`, {
+    method: "POST",
+    body: formData,
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Upload failed");
+  }
+  return json.data;
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/documents/${id}`, {
+    method: "DELETE",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Failed to delete document");
+  }
+}
+
+export async function extractDocumentText(id: string) {
+  const res = await fetch(`${API_BASE_URL}/api/documents/${id}/extract`, {
+    method: "POST",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "PDF text extraction failed");
+  }
+  return json.data;
+}
+
+export async function analyzeDocumentInvoice(id: string) {
+  const res = await fetch(`${API_BASE_URL}/api/documents/${id}/analyze`, {
+    method: "POST",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "AI invoice extraction failed");
+  }
+  return json.data;
+}
+
+export async function validateDocumentInvoice(id: string) {
+  const res = await fetch(`${API_BASE_URL}/api/documents/${id}/validate`, {
+    method: "POST",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Invoice validation failed");
+  }
+  return json.data;
+}
+
+export async function matchDocumentPurchaseOrder(id: string) {
+  const res = await fetch(`${API_BASE_URL}/api/documents/${id}/match-po`, {
+    method: "POST",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Purchase order matching failed");
+  }
+  return json.data;
+}
+
+export async function processDocumentWorkflow(id: string) {
+  const res = await fetch(`${API_BASE_URL}/api/documents/${id}/process`, {
+    method: "POST",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Workflow processing failed");
+  }
+  return json.data as {
+    document: DocumentRecord;
+    threadId: string;
+    workflowResult: unknown;
+  };
 }

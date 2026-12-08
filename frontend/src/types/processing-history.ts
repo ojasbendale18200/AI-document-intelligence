@@ -16,6 +16,7 @@ export interface ProcessingStep {
 export interface ProcessingHistoryResponse {
   documentId: string;
   currentStatus: string;
+  workflowStatus?: string;
   count: number;
   steps: ProcessingStep[];
 }

@@ -8,17 +8,14 @@ import {
 
 export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
   const dateFilter = buildAnalyticsDateWhere(filters);
+  const activeDocumentWhere = {
+    ...dateFilter,
+    deletedAt: null,
+  };
 
   // Execute independent database queries concurrently
   const [
-    totalDocuments,
-    uploadedDocuments,
-    processingDocuments,
-    completedDocuments,
-    reviewRequiredDocuments,
-    approvedDocuments,
-    rejectedDocuments,
-    failedDocuments,
+    documentStatusGroups,
 
     pendingReviews,
     inProgressReviews,
@@ -29,57 +26,12 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
 
     invoiceStats,
   ] = await Promise.all([
-    // Document analytics
-    prisma.document.count({
-      where: dateFilter,
-    }),
-
-    prisma.document.count({
-      where: {
-        ...dateFilter,
-        status: "UPLOADED",
-      },
-    }),
-
-    prisma.document.count({
-      where: {
-        ...dateFilter,
-        status: "PROCESSING",
-      },
-    }),
-
-    prisma.document.count({
-      where: {
-        ...dateFilter,
-        status: "COMPLETED",
-      },
-    }),
-
-    prisma.document.count({
-      where: {
-        ...dateFilter,
-        status: "REVIEW_REQUIRED",
-      },
-    }),
-
-    prisma.document.count({
-      where: {
-        ...dateFilter,
-        status: "APPROVED",
-      },
-    }),
-
-    prisma.document.count({
-      where: {
-        ...dateFilter,
-        status: "REJECTED",
-      },
-    }),
-
-    prisma.document.count({
-      where: {
-        ...dateFilter,
-        status: "FAILED",
+    // Document analytics (all statuses, excluding soft-deleted)
+    prisma.document.groupBy({
+      by: ["status"],
+      where: activeDocumentWhere,
+      _count: {
+        _all: true,
       },
     }),
 
@@ -87,6 +39,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        document: { deletedAt: null },
         status: "PENDING",
       },
     }),
@@ -94,6 +47,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        document: { deletedAt: null },
         status: "IN_PROGRESS",
       },
     }),
@@ -101,6 +55,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        document: { deletedAt: null },
         status: "RESOLVED",
       },
     }),
@@ -108,6 +63,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        document: { deletedAt: null },
         status: "RESOLVED",
         decision: "APPROVE",
       },
@@ -116,6 +72,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        document: { deletedAt: null },
         status: "RESOLVED",
         decision: "REJECT",
       },
@@ -124,6 +81,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        document: { deletedAt: null },
         status: "RESOLVED",
         decision: "CORRECT",
       },
@@ -131,7 +89,9 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
 
     // Financial analytics
     prisma.invoice.aggregate({
-      where: dateFilter.createdAt ? { document: dateFilter } : {},
+      where: {
+        document: activeDocumentWhere,
+      },
 
       _count: {
         id: true,
@@ -147,16 +107,29 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     }),
   ]);
 
+  const statusCounts: Record<string, number> = {};
+  let totalDocuments = 0;
+  for (const group of documentStatusGroups) {
+    statusCounts[group.status] = group._count._all;
+    totalDocuments += group._count._all;
+  }
+
   return {
     documents: {
       total: totalDocuments,
-      uploaded: uploadedDocuments,
-      processing: processingDocuments,
-      completed: completedDocuments,
-      reviewRequired: reviewRequiredDocuments,
-      approved: approvedDocuments,
-      rejected: rejectedDocuments,
-      failed: failedDocuments,
+      uploaded: statusCounts["UPLOADED"] ?? 0,
+      processing: statusCounts["PROCESSING"] ?? 0,
+      textExtracted: statusCounts["TEXT_EXTRACTED"] ?? 0,
+      aiExtracted: statusCounts["AI_EXTRACTED"] ?? 0,
+      validationPassed: statusCounts["VALIDATION_PASSED"] ?? 0,
+      completed: statusCounts["COMPLETED"] ?? 0,
+      poMatched: statusCounts["PO_MATCHED"] ?? 0,
+      reviewRequired: statusCounts["REVIEW_REQUIRED"] ?? 0,
+      correctionRequired: statusCounts["CORRECTION_REQUIRED"] ?? 0,
+      approved: statusCounts["APPROVED"] ?? 0,
+      rejected: statusCounts["REJECTED"] ?? 0,
+      failed: statusCounts["FAILED"] ?? 0,
+      statusCounts,
     },
 
     reviews: {
@@ -323,17 +296,19 @@ export async function getFinancialAnalytics(filters: AnalyticsDateFilter) {
   // 1. Build document date filter
   const { startDate, exclusiveEndDate } = getAnalyticsDateRange(filters);
 
-  const documentDateFilter =
-    startDate || exclusiveEndDate
-      ? {
-          document: {
+  const documentDateFilter = {
+    document: {
+      deletedAt: null,
+      ...(startDate || exclusiveEndDate
+        ? {
             createdAt: {
               ...(startDate && { gte: startDate }),
               ...(exclusiveEndDate && { lt: exclusiveEndDate }),
             },
-          },
-        }
-      : {};
+          }
+        : {}),
+    },
+  };
 
   // 2. Fetch all invoices within the selected period
   const invoices = await prisma.invoice.findMany({
@@ -470,7 +445,7 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
       DATE_TRUNC(${interval}, "createdAt") AS period,
       COUNT(*) AS count
     FROM "Document"
-    WHERE 1 = 1
+    WHERE "deletedAt" IS NULL
     ${startCondition}
     ${endCondition}
     GROUP BY period
@@ -542,7 +517,7 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
     FROM "Invoice" i
     INNER JOIN "Document" d
       ON d.id = i."documentId"
-    WHERE 1 = 1
+    WHERE d."deletedAt" IS NULL
     ${financialStartCondition}
     ${financialEndCondition}
     GROUP BY period, i.currency
