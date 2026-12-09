@@ -14,6 +14,7 @@ interface TimelineItemDisplay {
   id: string;
   title: string;
   description: string;
+  actorName?: string | null;
   date: string;
   time: string;
   variant: "green" | "purple" | "blue" | "red" | "sky";
@@ -126,6 +127,7 @@ function formatTimelineDateTime(isoStr: string) {
 function mapLogToTimeline(log: AuditLog): TimelineItemDisplay {
   const { date, time } = formatTimelineDateTime(log.createdAt);
   const action = log.action.toUpperCase();
+  const actorName = log.actor?.name ?? null;
 
   if (action === "REVIEW_APPROVE" || action.includes("APPROV")) {
     return {
@@ -329,7 +331,10 @@ export default function AuditTimeline({
     };
   }, [documentId, refreshKey]);
 
-  const items: TimelineItemDisplay[] = logs.map(mapLogToTimeline);
+  const items: TimelineItemDisplay[] = logs.map((log) => ({
+    ...mapLogToTimeline(log),
+    actorName: log.actor?.name ?? null,
+  }));
 
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all">
@@ -563,6 +568,11 @@ export default function AuditTimeline({
                 <p className="text-[11.5px] text-slate-500 mt-1 leading-snug">
                   {item.description}
                 </p>
+                {item.actorName && (
+                  <p className="text-[10.5px] font-semibold text-indigo-600 mt-1">
+                    By {item.actorName}
+                  </p>
+                )}
               </div>
 
               {/* Timestamp Right Column */}

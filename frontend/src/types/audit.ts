@@ -13,6 +13,12 @@ export interface AuditLog {
 
   actorId: string | null;
 
+  actor?: {
+    id: string;
+    name: string;
+    email: string;
+  } | null;
+
   description: string;
 
   metadata: Record<string, unknown> | null;

@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
+import { useAuth } from "@/src/context/AuthContext";
 import BannerAlert from "@/src/components/ui/BannerAlert";
 import ConfirmModal from "@/src/components/ui/ConfirmModal";
 import DocumentUploadCard from "@/src/components/documents/DocumentUploadCard";
@@ -23,6 +24,7 @@ import type { DocumentRecord } from "@/src/types/document";
 
 export default function DocumentsPage() {
   const router = useRouter();
+  const { hasPermission } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
@@ -197,14 +199,16 @@ export default function DocumentsPage() {
 
       {banner && <BannerAlert type={banner.type} text={banner.text} />}
 
-      <DocumentUploadCard
-        fileInputRef={fileInputRef}
-        selectedFile={selectedFile}
-        uploading={uploading}
-        processingId={processingId}
-        onFileChange={handleFileChange}
-        onUpload={(runAfter) => void handleUpload(runAfter)}
-      />
+      {hasPermission("DOCUMENT_UPLOAD") && (
+        <DocumentUploadCard
+          fileInputRef={fileInputRef}
+          selectedFile={selectedFile}
+          uploading={uploading}
+          processingId={processingId}
+          onFileChange={handleFileChange}
+          onUpload={(runAfter) => void handleUpload(runAfter)}
+        />
+      )}
 
       <DocumentsTable
         documents={filteredDocuments}
@@ -212,6 +216,8 @@ export default function DocumentsPage() {
         processingId={processingId}
         searchQuery={searchQuery}
         statusFilter={statusFilter}
+        canProcess={hasPermission("DOCUMENT_PROCESS")}
+        canDelete={hasPermission("DOCUMENT_DELETE")}
         onSearchChange={setSearchQuery}
         onStatusFilterChange={setStatusFilter}
         onRefresh={() => void loadDocuments()}

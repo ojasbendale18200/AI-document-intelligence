@@ -2,11 +2,9 @@
 
 import Link from "next/link";
 import StatusBadge from "@/src/components/ui/StatusBadge";
+import { getAccessToken, getApiBaseUrl } from "@/src/lib/api/client";
 import { formatFileSize } from "@/src/lib/format";
 import type { DocumentRecord } from "@/src/types/document";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5000";
 
 function getProcessingProgress(doc: DocumentRecord): {
   completed: number;
@@ -39,6 +37,8 @@ interface DocumentsTableProps {
   processingId: string | null;
   searchQuery: string;
   statusFilter: string;
+  canProcess?: boolean;
+  canDelete?: boolean;
   onSearchChange: (value: string) => void;
   onStatusFilterChange: (value: string) => void;
   onRefresh: () => void;
@@ -52,6 +52,8 @@ export default function DocumentsTable({
   processingId,
   searchQuery,
   statusFilter,
+  canProcess = true,
+  canDelete = true,
   onSearchChange,
   onStatusFilterChange,
   onRefresh,
@@ -184,17 +186,21 @@ export default function DocumentsTable({
                           Open
                         </Link>
 
-                        <button
-                          type="button"
-                          disabled={isProcessing}
-                          onClick={() => onRunPipeline(doc)}
-                          className="rounded-lg bg-[#6d28d9] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#5b21b6] disabled:opacity-50 transition-colors"
-                        >
-                          {isProcessing ? "Running..." : "Process"}
-                        </button>
+                        {canProcess && (
+                          <button
+                            type="button"
+                            disabled={isProcessing}
+                            onClick={() => onRunPipeline(doc)}
+                            className="rounded-lg bg-[#6d28d9] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#5b21b6] disabled:opacity-50 transition-colors"
+                          >
+                            {isProcessing ? "Running..." : "Process"}
+                          </button>
+                        )}
 
                         <a
-                          href={`${API_BASE_URL}/api/documents/${doc.id}/download`}
+                          href={`${getApiBaseUrl()}/api/documents/${doc.id}/download${
+                            getAccessToken() ? `?token=${encodeURIComponent(getAccessToken()!)}` : ""
+                          }`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
@@ -202,13 +208,15 @@ export default function DocumentsTable({
                           Download
                         </a>
 
-                        <button
-                          type="button"
-                          onClick={() => onRequestDelete(doc)}
-                          className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors"
-                        >
-                          Delete
-                        </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => onRequestDelete(doc)}
+                            className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors"
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

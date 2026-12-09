@@ -8,6 +8,7 @@ interface PurchaseOrderListProps {
   orders: PurchaseOrder[];
   loading: boolean;
   search: string;
+  canDelete?: boolean;
   onSearchChange: (val: string) => void;
   onRefresh: () => void;
   onRequestDelete: (po: PurchaseOrder) => void;
@@ -17,6 +18,7 @@ export default function PurchaseOrderList({
   orders,
   loading,
   search,
+  canDelete = true,
   onSearchChange,
   onRefresh,
   onRequestDelete,
@@ -106,16 +108,18 @@ export default function PurchaseOrderList({
                     <span className="text-xs font-semibold text-[#6d28d9]">
                       {isExpanded ? "Hide" : "View Items"}
                     </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRequestDelete(po);
-                      }}
-                      className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors"
-                    >
-                      Delete
-                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRequestDelete(po);
+                        }}
+                        className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors"
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </div>
 

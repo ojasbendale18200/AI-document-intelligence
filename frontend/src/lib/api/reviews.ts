@@ -1,12 +1,14 @@
-import { ReviewCountsResponse, ReviewDecisionPayload, ReviewQueueResponse, ReviewTask } from "@/src/types/review";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5000";
+import { apiFetch } from "./client";
+import type {
+  ReviewCountsResponse,
+  ReviewDecisionPayload,
+  ReviewQueueResponse,
+  ReviewTask,
+} from "@/src/types/review";
 
 async function readError(response: Response): Promise<string> {
   try {
     const body = await response.json();
-
     return (
       body.error ??
       body.message ??
@@ -18,72 +20,61 @@ async function readError(response: Response): Promise<string> {
 }
 
 export async function getReviews(
-  status = "PENDING",
+  status = "PENDING"
 ): Promise<ReviewQueueResponse> {
   const params = new URLSearchParams({ status });
-
-  const response = await fetch(
-    `${API_BASE_URL}/api/reviews?${params.toString()}`,
-    {
-      cache: "no-store",
-    },
-  );
-
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-
+  const response = await apiFetch(`/api/reviews?${params.toString()}`, {
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error(await readError(response));
   return response.json();
 }
 
 export async function getReviewCounts(): Promise<ReviewCountsResponse> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/reviews/counts`,
-    {
-      cache: "no-store",
-    },
-  );
-
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-
+  const response = await apiFetch("/api/reviews/counts", {
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error(await readError(response));
   return response.json();
 }
 
 export async function getReviewById(id: string): Promise<ReviewTask> {
-  const response = await fetch(
-    `${API_BASE_URL}/api/reviews/${encodeURIComponent(id)}`,
-    {
-      cache: "no-store",
-    },
+  const response = await apiFetch(
+    `/api/reviews/${encodeURIComponent(id)}`,
+    { cache: "no-store" }
   );
-
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-
+  if (!response.ok) throw new Error(await readError(response));
   return response.json();
 }
 
 export async function submitReviewDecision(
   id: string,
-  payload: ReviewDecisionPayload,
+  payload: ReviewDecisionPayload
 ) {
-  const response = await fetch(
-    `${API_BASE_URL}/api/reviews/${encodeURIComponent(id)}/decision`,
+  const response = await apiFetch(
+    `/api/reviews/${encodeURIComponent(id)}/decision`,
     {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    },
+    }
   );
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json();
+}
 
-  if (!response.ok) {
-    throw new Error(await readError(response));
-  }
-
+export async function assignReviewTask(
+  id: string,
+  assignedToId: string | null
+) {
+  const response = await apiFetch(
+    `/api/reviews/${encodeURIComponent(id)}/assign`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assignedToId }),
+    }
+  );
+  if (!response.ok) throw new Error(await readError(response));
   return response.json();
 }

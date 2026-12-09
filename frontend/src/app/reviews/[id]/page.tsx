@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import { useAuth } from "@/src/context/AuthContext";
 
 import InvoicePdfViewer from "@/src/components/reviews/InvoicePdfViewer";
 import FinancialDiscrepancy from "@/src/components/reviews/FinancialDiscrepancy";
@@ -10,7 +11,12 @@ import AuditTimeline from "@/src/components/reviews/AuditTimeline";
 import ProcessingHistory from "@/src/components/reviews/ProcessingHistory";
 import ReviewStatusBadge from "@/src/components/reviews/ReviewStatusBadge";
 
-import { getReviewById, submitReviewDecision } from "@/src/lib/api/reviews";
+import {
+  assignReviewTask,
+  getReviewById,
+  submitReviewDecision,
+} from "@/src/lib/api/reviews";
+import { getAvailableReviewers } from "@/src/lib/api/users";
 
 import type {
   ReviewTask,
@@ -70,11 +76,16 @@ type ActiveTab = "review" | "make_changes" | "activity_history";
 function ReviewDetailsContent() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const { hasPermission } = useAuth();
   const reviewTaskId = params.id;
 
   const [task, setTask] = useState<ReviewTask | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reviewers, setReviewers] = useState<
+    Array<{ id: string; name: string; email: string; role: { id: string; name: string } }>
+  >([]);
+  const [assigning, setAssigning] = useState(false);
 
   // Active Tab: Review | Make Changes | Activity History
   const [activeTab, setActiveTab] = useState<ActiveTab>("review");
@@ -138,6 +149,26 @@ function ReviewDetailsContent() {
   useEffect(() => {
     void loadTask();
   }, [loadTask]);
+
+  useEffect(() => {
+    if (!hasPermission("REVIEW_ASSIGN")) return;
+    void getAvailableReviewers()
+      .then(setReviewers)
+      .catch(() => {});
+  }, [hasPermission]);
+
+  async function handleAssignChange(assignedToId: string) {
+    if (!task) return;
+    try {
+      setAssigning(true);
+      await assignReviewTask(task.id, assignedToId || null);
+      await loadTask();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to assign reviewer.");
+    } finally {
+      setAssigning(false);
+    }
+  }
 
   /* ── Line item helpers (Make Changes) ────── */
 
@@ -393,8 +424,35 @@ function ReviewDetailsContent() {
           </div>
         </div>
 
-        {/* Status Badge */}
-        <div className="flex items-center">
+        {/* Status Badge & Reviewer Assignment */}
+        <div className="flex flex-wrap items-center gap-3">
+          {hasPermission("REVIEW_ASSIGN") && isPending && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-500">
+                Assigned:
+              </span>
+              <select
+                disabled={assigning}
+                value={task.assignedToId ?? ""}
+                onChange={(e) => void handleAssignChange(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="">Unassigned</option>
+                {reviewers.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} ({r.role.name.replace("_", " ")})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {!hasPermission("REVIEW_ASSIGN") && task.assignedTo && (
+            <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+              Assigned to: {task.assignedTo.name}
+            </span>
+          )}
+
           <span className="rounded-lg bg-amber-100/80 px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-800">
             {task.status === "PENDING"
               ? "PENDING REVIEW"
@@ -934,7 +992,7 @@ function ReviewDetailsContent() {
                   Save Changes & Re-validate
                 </button>
               </>
-            ) : (
+            ) : hasPermission("REVIEW_DECIDE") ? (
               <>
                 <button
                   type="button"
@@ -1020,7 +1078,7 @@ function ReviewDetailsContent() {
                   Approve
                 </button>
               </>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

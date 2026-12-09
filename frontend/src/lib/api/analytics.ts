@@ -1,3 +1,4 @@
+import { apiFetch } from "./client";
 import type {
   ApiResponse,
   OverviewAnalytics,
@@ -6,9 +7,6 @@ import type {
   ReviewAnalytics,
   TrendsAnalytics,
 } from "@/src/types/analytics";
-
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 
 function buildQueryString(params: { [key: string]: string | undefined }): string {
   const qs = Object.entries(params)
@@ -28,7 +26,7 @@ export async function getOverviewAnalytics(
   filters: AnalyticsFilters = {}
 ): Promise<OverviewAnalytics> {
   const qs = buildQueryString(filters as { [key: string]: string | undefined });
-  const res = await fetch(`${API_BASE_URL}/api/analytics/overview${qs}`, {
+  const res = await apiFetch(`/api/analytics/overview${qs}`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to fetch overview analytics");
@@ -40,7 +38,7 @@ export async function getProcessingAnalytics(
   filters: AnalyticsFilters = {}
 ): Promise<ProcessingAnalytics> {
   const qs = buildQueryString(filters as { [key: string]: string | undefined });
-  const res = await fetch(`${API_BASE_URL}/api/analytics/documents${qs}`, {
+  const res = await apiFetch(`/api/analytics/documents${qs}`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to fetch processing analytics");
@@ -52,7 +50,7 @@ export async function getFinancialAnalytics(
   filters: AnalyticsFilters = {}
 ): Promise<FinancialAnalytics> {
   const qs = buildQueryString(filters as { [key: string]: string | undefined });
-  const res = await fetch(`${API_BASE_URL}/api/analytics/financial${qs}`, {
+  const res = await apiFetch(`/api/analytics/financial${qs}`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to fetch financial analytics");
@@ -64,7 +62,7 @@ export async function getTrendsAnalytics(
   filters: AnalyticsFilters = {}
 ): Promise<TrendsAnalytics> {
   const qs = buildQueryString(filters as { [key: string]: string | undefined });
-  const res = await fetch(`${API_BASE_URL}/api/analytics/trends${qs}`, {
+  const res = await apiFetch(`/api/analytics/trends${qs}`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to fetch trends analytics");
@@ -76,7 +74,7 @@ export async function getReviewAnalytics(
   filters: AnalyticsFilters = {}
 ): Promise<ReviewAnalytics> {
   const qs = buildQueryString(filters as { [key: string]: string | undefined });
-  const res = await fetch(`${API_BASE_URL}/api/analytics/reviews${qs}`, {
+  const res = await apiFetch(`/api/analytics/reviews${qs}`, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to fetch review analytics");

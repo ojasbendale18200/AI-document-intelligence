@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/src/context/AuthContext";
 import BannerAlert from "@/src/components/ui/BannerAlert";
 import ConfirmModal from "@/src/components/ui/ConfirmModal";
 import PurchaseOrderList from "@/src/components/purchase-orders/PurchaseOrderList";
@@ -12,6 +13,7 @@ import {
 import type { PurchaseOrder } from "@/src/types/purchase-order";
 
 export default function PurchaseOrdersPage() {
+  const { hasPermission } = useAuth();
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<{
@@ -95,13 +97,15 @@ export default function PurchaseOrdersPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="rounded-xl bg-[#6d28d9] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#5b21b6] transition-colors"
-        >
-          + Create Purchase Order
-        </button>
+        {hasPermission("PO_CREATE") && (
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="rounded-xl bg-[#6d28d9] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#5b21b6] transition-colors"
+          >
+            + Create Purchase Order
+          </button>
+        )}
       </div>
 
       {banner && <BannerAlert type={banner.type} text={banner.text} />}
@@ -110,6 +114,7 @@ export default function PurchaseOrdersPage() {
         orders={filteredOrders}
         loading={loading}
         search={search}
+        canDelete={hasPermission("PO_DELETE")}
         onSearchChange={setSearch}
         onRefresh={() => void loadOrders()}
         onRequestDelete={setDeleteTarget}

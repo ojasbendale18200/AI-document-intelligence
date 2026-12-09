@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import { useAuth } from "@/src/context/AuthContext";
 
 import BannerAlert from "@/src/components/ui/BannerAlert";
 import StatusBadge from "@/src/components/ui/StatusBadge";
@@ -30,6 +31,7 @@ type DetailTab = "invoice" | "text" | "pdf";
 export default function DocumentDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const { hasPermission } = useAuth();
   const documentId = params.id;
 
   const [doc, setDoc] = useState<DocumentRecord | null>(null);
@@ -171,32 +173,36 @@ export default function DocumentDetailPage() {
             </Link>
           )}
 
-          <button
-            type="button"
-            disabled={runningStep !== null}
-            onClick={() =>
-              void runAction(
-                "pipeline",
-                () => processDocumentWorkflow(doc.id),
-                "Full LangGraph processing pipeline finished."
-              )
-            }
-            className="rounded-xl bg-[#6d28d9] px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#5b21b6] disabled:opacity-50 transition-colors"
-          >
-            {runningStep === "pipeline"
-              ? "Running Pipeline..."
-              : "Run Full Pipeline"}
-          </button>
+          {hasPermission("DOCUMENT_PROCESS") && (
+            <button
+              type="button"
+              disabled={runningStep !== null}
+              onClick={() =>
+                void runAction(
+                  "pipeline",
+                  () => processDocumentWorkflow(doc.id),
+                  "Full LangGraph processing pipeline finished."
+                )
+              }
+              className="rounded-xl bg-[#6d28d9] px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#5b21b6] disabled:opacity-50 transition-colors"
+            >
+              {runningStep === "pipeline"
+                ? "Running Pipeline..."
+                : "Run Full Pipeline"}
+            </button>
+          )}
         </div>
       </div>
 
       {banner && <BannerAlert type={banner.type} text={banner.text} />}
 
-      <PipelineStepControls
-        doc={doc}
-        runningStep={runningStep}
-        onRunStep={handleStepClick}
-      />
+      {hasPermission("DOCUMENT_PROCESS") && (
+        <PipelineStepControls
+          doc={doc}
+          runningStep={runningStep}
+          onRunStep={handleStepClick}
+        />
+      )}
 
       {/* ── Main Content Grid ───────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

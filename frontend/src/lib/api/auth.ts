@@ -1,0 +1,63 @@
+import { apiFetch, getApiBaseUrl, setAccessToken } from "./client";
+import type { AuthUser } from "@/src/types/auth";
+
+export async function login(
+  email: string,
+  password: string
+): Promise<{ accessToken: string; user: AuthUser }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ email, password }),
+  });
+
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Invalid email or password.");
+  }
+
+  setAccessToken(json.data.accessToken);
+  return json.data;
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await fetch(`${getApiBaseUrl()}/api/auth/logout`, {
+      method: "POST",
+      credentials: "include",
+    });
+  } finally {
+    setAccessToken(null);
+  }
+}
+
+export async function fetchCurrentUser(): Promise<AuthUser | null> {
+  try {
+    const refreshRes = await fetch(`${getApiBaseUrl()}/api/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    });
+    if (!refreshRes.ok) {
+      setAccessToken(null);
+      return null;
+    }
+    const refreshJson = await refreshRes.json();
+    if (!refreshJson.success || !refreshJson.data?.accessToken) {
+      setAccessToken(null);
+      return null;
+    }
+    setAccessToken(refreshJson.data.accessToken);
+
+    const meRes = await apiFetch("/api/auth/me", { cache: "no-store" });
+    if (!meRes.ok) {
+      setAccessToken(null);
+      return null;
+    }
+    const meJson = await meRes.json();
+    return meJson.data ?? null;
+  } catch {
+    setAccessToken(null);
+    return null;
+  }
+}

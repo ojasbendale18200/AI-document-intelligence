@@ -86,6 +86,10 @@ export interface ReviewTask {
   reason: string;
   decision: ReviewDecision | null;
   reviewerComment: string | null;
+  assignedToId?: string | null;
+  assignedTo?: { id: string; name: string; email: string } | null;
+  reviewerId?: string | null;
+  reviewer?: { id: string; name: string; email: string } | null;
   details: Record<string, unknown> | null;
   createdAt: string;
   updatedAt: string;
