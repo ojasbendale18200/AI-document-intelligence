@@ -3,10 +3,18 @@ import { Prisma } from "@prisma/client";
 
 import prisma from "../config/prisma.js";
 import { createPurchaseOrderSchema } from "../validators/purchase-order.validator.js";
+import {
+  requireAuth,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 
 const router = Router();
 
-router.post("/", async (req, res, next) => {
+router.post(
+  "/",
+  requireAuth,
+  requirePermission("PO_CREATE"),
+  async (req, res, next) => {
   try {
     const input = createPurchaseOrderSchema.parse(req.body);
 
@@ -89,7 +97,11 @@ router.post("/", async (req, res, next) => {
   }
 });
 
-router.get("/", async (_req, res, next) => {
+router.get(
+  "/",
+  requireAuth,
+  requirePermission("PO_VIEW"),
+  async (_req, res, next) => {
   try {
     const purchaseOrders = await prisma.purchaseOrder.findMany({
       orderBy: {
@@ -113,7 +125,11 @@ router.get("/", async (_req, res, next) => {
   }
 });
 
-router.delete("/:id", async (req, res, next) => {
+router.delete(
+  "/:id",
+  requireAuth,
+  requirePermission("PO_DELETE"),
+  async (req, res, next) => {
   try {
     const existing = await prisma.purchaseOrder.findUnique({
       where: { id: req.params.id },

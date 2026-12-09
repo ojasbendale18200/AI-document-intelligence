@@ -4,10 +4,18 @@ import {
   runInvoiceValidation,
   InvoiceValidationRunnerError,
 } from "../services/invoice-validation-runner.service.js";
+import {
+  requireAuth,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 
 const router = Router();
 
-router.post("/:id/validate", async (req, res, next) => {
+router.post(
+  "/:id/validate",
+  requireAuth,
+  requirePermission("DOCUMENT_PROCESS"),
+  async (req, res, next) => {
   try {
     const result = await runInvoiceValidation(req.params.id);
 

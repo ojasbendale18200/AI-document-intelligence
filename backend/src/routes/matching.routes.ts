@@ -1,10 +1,18 @@
 import { Router } from "express";
 
 import { matchInvoiceToPurchaseOrder } from "../services/purchase-order-matching.service.js";
+import {
+  requireAuth,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 
 const router = Router();
 
-router.post("/:id/match-po", async (req, res, next) => {
+router.post(
+  "/:id/match-po",
+  requireAuth,
+  requirePermission("DOCUMENT_PROCESS"),
+  async (req, res, next) => {
   try {
     const result = await matchInvoiceToPurchaseOrder(req.params.id);
 

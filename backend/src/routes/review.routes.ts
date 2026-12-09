@@ -5,11 +5,19 @@ import { Command } from "@langchain/langgraph";
 import { invoiceProcessingGraph } from "../workflows/invoice-processing/invoice-processing.graph.js";
 import { reviewDecisionSchema } from "../validators/review.validator.js";
 import { createAuditLog } from "../services/audit.service.js";
+import {
+  requireAuth,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 
 const router = Router();
 
 // GET /api/reviews/counts
-router.get("/counts", async (_req, res, next) => {
+router.get(
+  "/counts",
+  requireAuth,
+  requirePermission("REVIEW_VIEW"),
+  async (_req, res, next) => {
   try {
     const [pending, inProgress, resolved] = await Promise.all([
       prisma.reviewTask.count({ where: { status: "PENDING" } }),
@@ -28,7 +36,11 @@ router.get("/counts", async (_req, res, next) => {
 });
 
 // GET /api/reviews?status=PENDING
-router.get("/", async (req, res, next) => {
+router.get(
+  "/",
+  requireAuth,
+  requirePermission("REVIEW_VIEW"),
+  async (req, res, next) => {
   try {
     const requestedStatus =
       typeof req.query.status === "string" ? req.query.status : "PENDING";
@@ -84,7 +96,11 @@ router.get("/", async (req, res, next) => {
 });
 
 // GET /api/reviews/:id
-router.get("/:id", async (req, res, next) => {
+router.get(
+  "/:id",
+  requireAuth,
+  requirePermission("REVIEW_VIEW"),
+  async (req, res, next) => {
   try {
     const task = await prisma.reviewTask.findUnique({
       where: {
@@ -127,7 +143,11 @@ router.get("/:id", async (req, res, next) => {
 });
 
 // POST /api/reviews/:id/decision
-router.post("/:id/decision", async (req, res, next) => {
+router.post(
+  "/:id/decision",
+  requireAuth,
+  requirePermission("REVIEW_DECIDE"),
+  async (req, res, next) => {
   try {
     // 1. Validate the request body.
     const parsed = reviewDecisionSchema.safeParse(req.body);
@@ -189,6 +209,7 @@ router.post("/:id/decision", async (req, res, next) => {
         status: "IN_PROGRESS",
         decision,
         reviewerComment: comment ?? null,
+        reviewerId: req.user?.id ?? null,
       },
     });
 
@@ -285,9 +306,9 @@ router.post("/:id/decision", async (req, res, next) => {
 
       actorType: "USER",
 
-      actorId: null,
+      actorId: req.user?.id ?? null,
 
-      description: `Invoice review decision: ${decision}`,
+      description: `Invoice review decision: ${decision} by ${req.user?.name ?? "Reviewer"}`,
 
       metadata: {
         decision,

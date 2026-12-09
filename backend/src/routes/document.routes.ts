@@ -12,12 +12,20 @@ import { documentStorageDirectory, uploadPdf } from "../config/multer.js";
 import path from "node:path";
 import { createAuditLog } from "../services/audit.service.js";
 import { invoiceProcessingGraph } from "../workflows/invoice-processing/invoice-processing.graph.js";
+import {
+  requireAuth,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 
 const router = Router();
 
 // GET /api/documents
 // Retrieve all non-deleted documents with stage progress metadata.
-router.get("/", async (_req, res, next) => {
+router.get(
+  "/",
+  requireAuth,
+  requirePermission("DOCUMENT_VIEW"),
+  async (_req, res, next) => {
   try {
     const documents = await prisma.document.findMany({
       where: {
@@ -53,6 +61,8 @@ router.get("/", async (_req, res, next) => {
 
 router.post(
   "/upload",
+  requireAuth,
+  requirePermission("DOCUMENT_UPLOAD"),
   (req, res, next) => {
     uploadPdf.single("file")(req, res, (error) => {
       if (error) {
@@ -97,6 +107,7 @@ router.post(
           storageKey: req.file.filename,
           mimeType: detectedType.mime,
           size: req.file.size,
+          uploadedById: req.user?.id ?? null,
         },
       });
 
@@ -106,7 +117,8 @@ router.post(
         entityType: "DOCUMENT",
         entityId: document.id,
         actorType: "USER",
-        description: `Invoice ${document.filename} uploaded successfully`,
+        actorId: req.user?.id ?? null,
+        description: `Invoice ${document.filename} uploaded by ${req.user?.name ?? "User"}`,
         metadata: {
           filename: document.filename,
           size: document.size,
@@ -135,7 +147,11 @@ router.post(
   },
 );
 
-router.get("/:id/text", async (req, res, next) => {
+router.get(
+  "/:id/text",
+  requireAuth,
+  requirePermission("DOCUMENT_VIEW"),
+  async (req, res, next) => {
   try {
     const document = await prisma.document.findUnique({
       where: {
@@ -178,7 +194,11 @@ router.get("/:id/text", async (req, res, next) => {
   }
 });
 
-router.get("/:id/download", async (req, res, next) => {
+router.get(
+  "/:id/download",
+  requireAuth,
+  requirePermission("DOCUMENT_VIEW"),
+  async (req, res, next) => {
   try {
     const document = await prisma.document.findUnique({
       where: {
@@ -209,7 +229,11 @@ router.get("/:id/download", async (req, res, next) => {
 
 // POST /api/documents/:id/process
 // Trigger the full LangGraph invoice processing workflow for a document.
-router.post("/:id/process", async (req, res, next) => {
+router.post(
+  "/:id/process",
+  requireAuth,
+  requirePermission("DOCUMENT_PROCESS"),
+  async (req, res, next) => {
   try {
     const documentId = req.params.id;
     const existing = await prisma.document.findUnique({
@@ -302,7 +326,11 @@ router.post("/:id/process", async (req, res, next) => {
 
 // GET /api/documents/:id
 // Retrieve one document with extracted invoice and review tasks.
-router.get("/:id", async (req, res, next) => {
+router.get(
+  "/:id",
+  requireAuth,
+  requirePermission("DOCUMENT_VIEW"),
+  async (req, res, next) => {
   try {
     const document = await prisma.document.findUnique({
       where: {
@@ -341,7 +369,11 @@ router.get("/:id", async (req, res, next) => {
 
 // POST /api/documents
 // Create a document record.
-router.post("/", async (req, res, next) => {
+router.post(
+  "/",
+  requireAuth,
+  requirePermission("DOCUMENT_UPLOAD"),
+  async (req, res, next) => {
   try {
     const validatedData = createDocumentSchema.parse(req.body);
 
@@ -382,7 +414,11 @@ router.post("/", async (req, res, next) => {
 
 // PATCH /api/documents/:id
 // Update a document record.
-router.patch("/:id", async (req, res, next) => {
+router.patch(
+  "/:id",
+  requireAuth,
+  requirePermission("DOCUMENT_PROCESS"),
+  async (req, res, next) => {
   try {
     const validatedData = updateDocumentSchema.parse(req.body);
 
@@ -405,7 +441,11 @@ router.patch("/:id", async (req, res, next) => {
 
 // DELETE /api/documents/:id
 // Soft-delete a document record so associated invoice, review, and audit records remain intact.
-router.delete("/:id", async (req, res, next) => {
+router.delete(
+  "/:id",
+  requireAuth,
+  requirePermission("DOCUMENT_DELETE"),
+  async (req, res, next) => {
   try {
     const existing = await prisma.document.findUnique({
       where: { id: req.params.id },
@@ -435,7 +475,8 @@ router.delete("/:id", async (req, res, next) => {
       entityType: "DOCUMENT",
       entityId: existing.id,
       actorType: "USER",
-      description: `Document ${existing.filename} was archived (soft deleted)`,
+      actorId: req.user?.id ?? null,
+      description: `Document ${existing.filename} was archived (soft deleted) by ${req.user?.name ?? "User"}`,
       metadata: {
         filename: existing.filename,
       },

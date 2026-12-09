@@ -4,10 +4,18 @@ import {
   extractInvoiceData,
   InvoiceExtractionError,
 } from "../services/invoice-extraction.service.js";
+import {
+  requireAuth,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 
 const router = Router();
 
-router.post("/:id/analyze", async (req, res, next) => {
+router.post(
+  "/:id/analyze",
+  requireAuth,
+  requirePermission("DOCUMENT_PROCESS"),
+  async (req, res, next) => {
   try {
     const invoice = await extractInvoiceData(req.params.id);
 

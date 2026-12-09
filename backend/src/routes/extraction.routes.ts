@@ -3,10 +3,18 @@ import {
   extractDocumentText,
   PdfExtractionError,
 } from "../services/pdf-extraction.service.js";
+import {
+  requireAuth,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 
 const router = Router();
 
-router.post("/:id/extract", async (req, res, next) => {
+router.post(
+  "/:id/extract",
+  requireAuth,
+  requirePermission("DOCUMENT_PROCESS"),
+  async (req, res, next) => {
   try {
     const result = await extractDocumentText(req.params.id);
 

@@ -1,12 +1,20 @@
 import { Router } from "express";
 
 import prisma from "../config/prisma.js";
+import {
+  requireAuth,
+  requirePermission,
+} from "../middleware/auth.middleware.js";
 
 const router = Router();
 
 // GET /api/documents/:documentId/processing-history
 
-router.get("/:documentId/processing-history", async (req, res, next) => {
+router.get(
+  "/:documentId/processing-history",
+  requireAuth,
+  requirePermission("DOCUMENT_VIEW"),
+  async (req, res, next) => {
   try {
     const { documentId } = req.params;
 

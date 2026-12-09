@@ -1,6 +1,8 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import cookieParser from "cookie-parser";
+import authRoutes from "./routes/auth.routes.js";
 import documentRoutes from "./routes/document.routes.js";
 import extractionRoutes from "./routes/extraction.routes.js";
 import invoiceRoutes from "./routes/invoice.routes.js";
@@ -21,9 +23,11 @@ app.use(helmet());
 app.use(
   cors({
     origin: "http://localhost:3000",
+    credentials: true,
   }),
 );
 
+app.use(cookieParser());
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", (_req, res) => {
@@ -33,6 +37,7 @@ app.get("/health", (_req, res) => {
   });
 });
 
+app.use("/api/auth", authRoutes);
 app.use("/api/documents", documentRoutes);
 app.use("/api/documents", extractionRoutes);
 app.use("/api/documents", invoiceRoutes);
