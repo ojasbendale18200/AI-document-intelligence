@@ -18,6 +18,36 @@ export interface ValidationIssue {
   actual?: number | null;
 }
 
+export interface PurchaseOrderMatchIssue {
+  code: string;
+  severity: "ERROR" | "WARNING";
+  field: string;
+  message: string;
+  expected?: string | number | null;
+  actual?: string | number | null;
+}
+
+export interface PurchaseOrderMatchData {
+  id: string;
+  status: string;
+  issues: PurchaseOrderMatchIssue[] | null;
+  matchedAt: string | null;
+  purchaseOrder?: {
+    id: string;
+    poNumber: string;
+    supplierName: string;
+    currency: string;
+    expectedTotal: number | string;
+    lineItems?: Array<{
+      id: string;
+      description: string;
+      quantity: number | string;
+      unitPrice: number | string;
+      expectedAmount: number | string;
+    }>;
+  } | null;
+}
+
 export interface ReviewInvoice {
   id: string;
   invoiceNumber: string | null;
@@ -31,6 +61,7 @@ export interface ReviewInvoice {
   lineItems: InvoiceLineItem[] | null;
   validationIssues: ValidationIssue[] | null;
   validationPassed: boolean | null;
+  purchaseOrderMatch?: PurchaseOrderMatchData | null;
 }
 
 export interface ReviewCountsResponse {

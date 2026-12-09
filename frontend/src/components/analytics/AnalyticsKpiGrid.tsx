@@ -2,6 +2,7 @@
 
 import { formatMoney } from "@/src/lib/format";
 import type {
+  CurrencySummary,
   OverviewAnalytics,
   ProcessingAnalytics,
   ReviewAnalytics,
@@ -90,20 +91,34 @@ interface AnalyticsKpiGridProps {
   overview: OverviewAnalytics;
   processing: ProcessingAnalytics;
   reviews: ReviewAnalytics;
+  currencySummary?: CurrencySummary[];
 }
 
 export default function AnalyticsKpiGrid({
   overview,
   processing,
   reviews,
+  currencySummary = [],
 }: AnalyticsKpiGridProps) {
   const totalDocs = overview.documents.total;
   const successRate = processing.summary.successRate;
   const finishedSteps = processing.summary.completed + processing.summary.failed;
   const approvalRate = reviews.summary.approvalRate;
   const avgReviewHours = reviews.summary.averageResolutionTimeHours;
-  const totalInvValue = overview.financial.totalInvoiceValue;
   const failedDocs = overview.documents.failed;
+
+  const formattedTotalValue =
+    currencySummary.length > 1
+      ? currencySummary
+          .map((c) => formatMoney(c.totalInvoiceValue, c.currency, 0))
+          .join(" | ")
+      : currencySummary.length === 1
+        ? formatMoney(
+            currencySummary[0].totalInvoiceValue,
+            currencySummary[0].currency,
+            0
+          )
+        : formatMoney(overview.financial.totalInvoiceValue, "INR", 0);
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
@@ -166,8 +181,12 @@ export default function AnalyticsKpiGrid({
         iconBg="bg-amber-50"
         iconColor="text-amber-500"
         label="Total Invoice Value"
-        value={formatMoney(totalInvValue, "INR", 0)}
-        subtext={`${overview.financial.invoiceCount} invoices`}
+        value={formattedTotalValue}
+        subtext={
+          currencySummary.length > 1
+            ? `${overview.financial.invoiceCount} invoices (${currencySummary.length} currencies)`
+            : `${overview.financial.invoiceCount} invoices`
+        }
         tooltip="Total value across extracted invoices in the selected period. See Financial Summary for per-currency breakdowns."
         trend="up"
       />

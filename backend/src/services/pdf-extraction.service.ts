@@ -5,6 +5,7 @@ import type PDFParse from "pdf-parse";
 import pdfParseModule from "pdf-parse/lib/pdf-parse.js";
 
 const pdfParse = pdfParseModule as typeof PDFParse;
+import { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { createAuditLog } from "./audit.service.js";
 
@@ -93,6 +94,7 @@ export async function extractDocumentText(documentId: string) {
         data: {
           validationPassed: null,
           validationDecision: null,
+          validationIssues: Prisma.DbNull,
           validatedAt: null,
         },
       });

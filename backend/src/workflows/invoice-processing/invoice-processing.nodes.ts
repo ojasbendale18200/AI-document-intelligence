@@ -221,9 +221,40 @@ export async function matchPurchaseOrderNode(
       message,
     };
   } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+
+    if (
+      errorMessage === "PO_NUMBER_MISSING" ||
+      errorMessage === "PURCHASE_ORDER_NOT_FOUND"
+    ) {
+      const reason =
+        errorMessage === "PO_NUMBER_MISSING"
+          ? "No purchase order number found on invoice."
+          : "Referenced purchase order was not found in system.";
+
+      await completeProcessingStep({
+        stepId: step.id,
+        message: reason,
+      });
+
+      await prisma.document.update({
+        where: { id: state.documentId },
+        data: { status: "REVIEW_REQUIRED" },
+      });
+
+      return {
+        currentStep: "PO_MATCHING_COMPLETED",
+        matchingStatus: "MISMATCH",
+        reviewReason: reason,
+        status: "REVIEW_REQUIRED",
+        error: null,
+        message: reason,
+      };
+    }
+
     await failProcessingStep({
       stepId: step.id,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorMessage,
       message: "Purchase order matching failed.",
     });
     throw error;
@@ -335,6 +366,11 @@ export async function workflowFailureNode(state: InvoiceProcessingStateType) {
     stepId: step.id,
     error: state.error ?? "Workflow processing failure",
     message: state.message || "Invoice processing failed.",
+  });
+
+  await prisma.document.update({
+    where: { id: state.documentId },
+    data: { status: "FAILED" },
   });
 
   return {

@@ -52,7 +52,19 @@ router.get("/", async (req, res, next) => {
       include: {
         document: {
           include: {
-            invoice: true,
+            invoice: {
+              include: {
+                purchaseOrderMatch: {
+                  include: {
+                    purchaseOrder: {
+                      include: {
+                        lineItems: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -82,7 +94,19 @@ router.get("/:id", async (req, res, next) => {
       include: {
         document: {
           include: {
-            invoice: true,
+            invoice: {
+              include: {
+                purchaseOrderMatch: {
+                  include: {
+                    purchaseOrder: {
+                      include: {
+                        lineItems: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -184,19 +208,22 @@ router.post("/:id/decision", async (req, res, next) => {
       },
     };
 
-    // 6. Resume the interrupted LangGraph workflow.
-    let workflowResult;
+    // 6. Resume the interrupted LangGraph workflow (if an interrupted checkpoint exists).
+    let workflowResult = null;
 
     try {
-      workflowResult = await invoiceProcessingGraph.invoke(
-        new Command({
-          resume: {
-            decision,
-            comment,
-          },
-        }),
-        config,
-      );
+      const graphState = await invoiceProcessingGraph.getState(config);
+      if (Array.isArray(graphState?.next) && graphState.next.length > 0) {
+        workflowResult = await invoiceProcessingGraph.invoke(
+          new Command({
+            resume: {
+              decision,
+              comment,
+            },
+          }),
+          config,
+        );
+      }
     } catch (error) {
       // The decision is already saved.
       // Leave the task IN_PROGRESS so the failure can be recovered.

@@ -31,6 +31,10 @@ export async function createOrUpdateReviewTask(input: CreateReviewTaskInput) {
       details: input.details
         ? JSON.parse(JSON.stringify(input.details))
         : undefined,
+      status: "PENDING",
+      decision: null,
+      reviewerComment: null,
+      resolvedAt: null,
     },
   });
 }

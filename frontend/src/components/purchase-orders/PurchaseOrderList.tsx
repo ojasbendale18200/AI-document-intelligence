@@ -10,6 +10,7 @@ interface PurchaseOrderListProps {
   search: string;
   onSearchChange: (val: string) => void;
   onRefresh: () => void;
+  onRequestDelete: (po: PurchaseOrder) => void;
 }
 
 export default function PurchaseOrderList({
@@ -18,6 +19,7 @@ export default function PurchaseOrderList({
   search,
   onSearchChange,
   onRefresh,
+  onRequestDelete,
 }: PurchaseOrderListProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -94,7 +96,7 @@ export default function PurchaseOrderList({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-3">
                     <div className="text-right">
                       <p className="text-xs text-slate-500">Expected Total</p>
                       <p className="text-sm font-bold text-slate-900">
@@ -104,6 +106,16 @@ export default function PurchaseOrderList({
                     <span className="text-xs font-semibold text-[#6d28d9]">
                       {isExpanded ? "Hide" : "View Items"}
                     </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRequestDelete(po);
+                      }}
+                      className="rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors"
+                    >
+                      Delete
+                    </button>
                   </div>
                 </div>
 

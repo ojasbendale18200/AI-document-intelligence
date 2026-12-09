@@ -2,28 +2,40 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import BannerAlert from "@/src/components/ui/BannerAlert";
+import ConfirmModal from "@/src/components/ui/ConfirmModal";
 import PurchaseOrderList from "@/src/components/purchase-orders/PurchaseOrderList";
 import CreatePurchaseOrderModal from "@/src/components/purchase-orders/CreatePurchaseOrderModal";
-import { getPurchaseOrders } from "@/src/lib/api/purchase-orders";
+import {
+  deletePurchaseOrder,
+  getPurchaseOrders,
+} from "@/src/lib/api/purchase-orders";
 import type { PurchaseOrder } from "@/src/types/purchase-order";
 
 export default function PurchaseOrdersPage() {
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PurchaseOrder | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadOrders = useCallback(async () => {
     try {
       setLoading(true);
-      setError(null);
       const data = await getPurchaseOrders();
       setOrders(data);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load purchase orders."
-      );
+      setBanner({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Failed to load purchase orders.",
+      });
     } finally {
       setLoading(false);
     }
@@ -32,6 +44,32 @@ export default function PurchaseOrdersPage() {
   useEffect(() => {
     void loadOrders();
   }, [loadOrders]);
+
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    try {
+      setDeleting(true);
+      setBanner(null);
+      await deletePurchaseOrder(target.id);
+      setDeleteTarget(null);
+      setBanner({
+        type: "success",
+        text: `Purchase order "${target.poNumber}" deleted successfully.`,
+      });
+      await loadOrders();
+    } catch (err) {
+      setBanner({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Failed to delete purchase order.",
+      });
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -66,7 +104,7 @@ export default function PurchaseOrdersPage() {
         </button>
       </div>
 
-      {error && <BannerAlert type="error" text={error} />}
+      {banner && <BannerAlert type={banner.type} text={banner.text} />}
 
       <PurchaseOrderList
         orders={filteredOrders}
@@ -74,12 +112,41 @@ export default function PurchaseOrdersPage() {
         search={search}
         onSearchChange={setSearch}
         onRefresh={() => void loadOrders()}
+        onRequestDelete={setDeleteTarget}
       />
 
       <CreatePurchaseOrderModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         onCreated={() => void loadOrders()}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Purchase Order?"
+        confirmLabel="Confirm Delete"
+        loading={deleting}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+        description={
+          deleteTarget && (
+            <>
+              Are you sure you want to delete purchase order{" "}
+              <strong className="text-slate-900">{deleteTarget.poNumber}</strong>
+              ?
+              {(deleteTarget._count?.matches ?? 0) > 0 && (
+                <>
+                  {" "}
+                  This will also unlink{" "}
+                  <strong className="text-slate-900">
+                    {deleteTarget._count?.matches}
+                  </strong>{" "}
+                  matched invoice comparison record(s).
+                </>
+              )}
+            </>
+          )
+        }
       />
     </div>
   );

@@ -98,12 +98,50 @@ router.get("/", async (_req, res, next) => {
 
       include: {
         lineItems: true,
+        _count: {
+          select: { matches: true },
+        },
       },
     });
 
     res.status(200).json({
       success: true,
       data: purchaseOrders,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete("/:id", async (req, res, next) => {
+  try {
+    const existing = await prisma.purchaseOrder.findUnique({
+      where: { id: req.params.id },
+      select: { id: true, poNumber: true },
+    });
+
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        message: "Purchase order not found",
+      });
+      return;
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // Remove dependent PurchaseOrderMatch links first (schema uses onDelete: Restrict)
+      await tx.purchaseOrderMatch.deleteMany({
+        where: { purchaseOrderId: req.params.id },
+      });
+
+      await tx.purchaseOrder.delete({
+        where: { id: req.params.id },
+      });
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Purchase order ${existing.poNumber} deleted successfully`,
     });
   } catch (error) {
     next(error);

@@ -301,7 +301,12 @@ export default function AnalyticsDashboard() {
 
       {activeTab === "overview" && (
         <>
-          <AnalyticsKpiGrid overview={ov} processing={pr} reviews={rv} />
+          <AnalyticsKpiGrid
+            overview={ov}
+            processing={pr}
+            reviews={rv}
+            currencySummary={fi.currencySummary}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-7 relative rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">

@@ -298,6 +298,7 @@ export default function ProcessingHistory({
 }: ProcessingHistoryProps) {
   const [data, setData] = useState<ProcessingHistoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -307,15 +308,19 @@ export default function ProcessingHistory({
       if (!documentId) return;
       try {
         setLoading(true);
+        setError(null);
         const res = await getProcessingHistory(documentId);
         if (!cancelled && res) {
           setData(res);
         }
       } catch (err) {
-        console.warn(
-          "Could not fetch processing history, using sample data:",
-          err
-        );
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load processing history."
+          );
+        }
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -330,8 +335,7 @@ export default function ProcessingHistory({
     };
   }, [documentId, refreshKey]);
 
-  const rawSteps: ProcessingStep[] =
-    data && data.steps.length > 0 ? data.steps : SAMPLE_STEPS;
+  const rawSteps: ProcessingStep[] = data?.steps ?? [];
 
   // Focus on the latest workflow run (from the most recent extractText onward)
   const lastRunStartIdx = rawSteps.reduce(
@@ -460,6 +464,14 @@ export default function ProcessingHistory({
                   />
                 </svg>
                 Loading...
+              </div>
+            ) : error ? (
+              <div className="py-6 text-center text-xs font-medium text-red-600">
+                {error}
+              </div>
+            ) : orderedSteps.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                No processing steps recorded yet. Run the pipeline to view step execution history.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">

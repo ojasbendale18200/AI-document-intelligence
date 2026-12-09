@@ -31,3 +31,13 @@ export async function createPurchaseOrder(
   }
   return json.data;
 }
+
+export async function deletePurchaseOrder(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/api/purchase-orders/${id}`, {
+    method: "DELETE",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Failed to delete purchase order");
+  }
+}

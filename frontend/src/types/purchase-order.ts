@@ -18,6 +18,9 @@ export interface PurchaseOrder {
   createdAt: string;
   updatedAt: string;
   lineItems: PurchaseOrderLineItem[];
+  _count?: {
+    matches: number;
+  };
 }
 
 export interface CreatePurchaseOrderPayload {

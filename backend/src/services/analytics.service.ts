@@ -152,7 +152,10 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
 export async function getDocumentProcessingAnalytics(
   filters: AnalyticsDateFilter,
 ) {
-  const dateFilter = buildAnalyticsDateWhere(filters);
+  const dateFilter = {
+    ...buildAnalyticsDateWhere(filters),
+    document: { deletedAt: null },
+  };
 
   // 2. Fetch processing statistics concurrently
   const [statusStats, stepStats] = await Promise.all([
@@ -465,7 +468,7 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
       status,
       COUNT(*) AS count
     FROM "DocumentProcessingStep"
-    WHERE 1 = 1
+    WHERE "documentId" IN (SELECT id FROM "Document" WHERE "deletedAt" IS NULL)
     ${startCondition}
     ${endCondition}
     GROUP BY period, status
@@ -486,6 +489,7 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
       COUNT(*) AS count
     FROM "ReviewTask"
     WHERE status = 'RESOLVED'
+    AND "documentId" IN (SELECT id FROM "Document" WHERE "deletedAt" IS NULL)
     ${startCondition}
     ${endCondition}
     GROUP BY period, decision
@@ -563,7 +567,10 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
 }
 
 export async function getReviewAnalytics(filters: AnalyticsDateFilter) {
-  const dateFilter = buildAnalyticsDateWhere(filters);
+  const dateFilter = {
+    ...buildAnalyticsDateWhere(filters),
+    document: { deletedAt: null },
+  };
 
   // 2. Execute independent queries concurrently
   const [

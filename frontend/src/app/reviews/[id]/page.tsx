@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 
 import InvoicePdfViewer from "@/src/components/reviews/InvoicePdfViewer";
 import FinancialDiscrepancy from "@/src/components/reviews/FinancialDiscrepancy";
+import PurchaseOrderDiscrepancy from "@/src/components/reviews/PurchaseOrderDiscrepancy";
 import AuditTimeline from "@/src/components/reviews/AuditTimeline";
 import ProcessingHistory from "@/src/components/reviews/ProcessingHistory";
 import ReviewStatusBadge from "@/src/components/reviews/ReviewStatusBadge";
@@ -578,6 +579,16 @@ function ReviewDetailsContent() {
                 </div>
               </div>
             )}
+
+            {/* Purchase Order Discrepancy Banner & Comparison */}
+            <PurchaseOrderDiscrepancy
+              poMatch={invoice?.purchaseOrderMatch}
+              poNumber={invoice?.purchaseOrderNumber}
+              currency={invoice?.currency}
+              reasonCode={task.reasonCode}
+              reason={task.reason}
+              details={task.details}
+            />
 
             {/* Split row: Financial Comparison + Line Items ON LEFT, PDF ON RIGHT */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import prisma from "../config/prisma.js";
+import { createOrUpdateReviewTask } from "./review-task.service.js";
 
 export type MatchIssue = {
   code: string;
@@ -273,6 +274,20 @@ export async function matchInvoiceToPurchaseOrder(documentId: string) {
       status: hasErrors ? "REVIEW_REQUIRED" : "PO_MATCHED",
     },
   });
+
+  if (hasErrors) {
+    await createOrUpdateReviewTask({
+      documentId,
+      threadId: `invoice-${documentId}`,
+      reasonCode: "PO_MATCHING",
+      reason: "Purchase order matching found discrepancies.",
+      details: {
+        matchingStatus: status,
+        issueCount: issues.length,
+        issues,
+      },
+    });
+  }
 
   return {
     match,

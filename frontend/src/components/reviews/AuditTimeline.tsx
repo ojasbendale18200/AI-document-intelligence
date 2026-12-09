@@ -127,7 +127,7 @@ function mapLogToTimeline(log: AuditLog): TimelineItemDisplay {
   const { date, time } = formatTimelineDateTime(log.createdAt);
   const action = log.action.toUpperCase();
 
-  if (action.includes("APPROV")) {
+  if (action === "REVIEW_APPROVE" || action.includes("APPROV")) {
     return {
       id: log.id,
       title: "Invoice Approved",
@@ -136,6 +136,29 @@ function mapLogToTimeline(log: AuditLog): TimelineItemDisplay {
       time,
       variant: "green",
       iconType: "check",
+    };
+  }
+  if (action === "REVIEW_REJECT" || action.includes("REJECT")) {
+    return {
+      id: log.id,
+      title: "Invoice Rejected",
+      description: log.description || "Invoice rejected by reviewer.",
+      date,
+      time,
+      variant: "red",
+      iconType: "x",
+    };
+  }
+  if (action === "REVIEW_CORRECT") {
+    return {
+      id: log.id,
+      title: "Correction Requested",
+      description:
+        log.description || "Reviewer requested correction on this invoice.",
+      date,
+      time,
+      variant: "blue",
+      iconType: "edit",
     };
   }
   if (action.includes("REVALIDAT")) {
@@ -175,11 +198,7 @@ function mapLogToTimeline(log: AuditLog): TimelineItemDisplay {
       iconType: "users",
     };
   }
-  if (
-    action.includes("VALIDATION_FAILED") ||
-    action.includes("FAILED") ||
-    action.includes("REJECT")
-  ) {
+  if (action.includes("VALIDATION_FAILED") || action.includes("FAILED")) {
     return {
       id: log.id,
       title: "Financial Validation Failed",
@@ -204,7 +223,19 @@ function mapLogToTimeline(log: AuditLog): TimelineItemDisplay {
       iconType: "check",
     };
   }
-  if (action.includes("AI_EXTRACTION") || action.includes("EXTRACT")) {
+  if (action.includes("PDF_TEXT") || action.includes("OCR")) {
+    return {
+      id: log.id,
+      title: "PDF Text Extracted",
+      description:
+        log.description || "Text extracted from PDF document successfully.",
+      date,
+      time,
+      variant: "blue",
+      iconType: "file",
+    };
+  }
+  if (action.includes("AI_EXTRACTION")) {
     return {
       id: log.id,
       title: "AI Extraction Completed",
@@ -219,18 +250,6 @@ function mapLogToTimeline(log: AuditLog): TimelineItemDisplay {
       iconType: "sparkles",
     };
   }
-  if (action.includes("PDF_TEXT") || action.includes("OCR")) {
-    return {
-      id: log.id,
-      title: "PDF Text Extracted",
-      description:
-        log.description || "Text extracted from PDF document successfully.",
-      date,
-      time,
-      variant: "blue",
-      iconType: "file",
-    };
-  }
   if (action.includes("UPLOAD")) {
     return {
       id: log.id,
@@ -241,6 +260,18 @@ function mapLogToTimeline(log: AuditLog): TimelineItemDisplay {
       time,
       variant: "sky",
       iconType: "upload",
+    };
+  }
+  if (action.includes("DELETE")) {
+    return {
+      id: log.id,
+      title: "Document Archived",
+      description:
+        log.description || "Document was soft deleted.",
+      date,
+      time,
+      variant: "red",
+      iconType: "x",
     };
   }
 
@@ -262,6 +293,7 @@ export default function AuditTimeline({
 }: AuditTimelineProps) {
   const [logs, setLogs] = useState<AuditLog[]>(initialLogs ?? []);
   const [loading, setLoading] = useState(!initialLogs);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -270,13 +302,19 @@ export default function AuditTimeline({
       if (!documentId) return;
       try {
         setLoading(true);
+        setError(null);
         const res = await getAuditLogs(documentId);
         if (!cancelled && res && Array.isArray(res.logs)) {
           setLogs(res.logs);
         }
       } catch (err) {
-        // Fall back gracefully to sample events if API fails or empty
-        console.warn("Could not fetch audit logs, using sample events:", err);
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load activity timeline."
+          );
+        }
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -291,9 +329,7 @@ export default function AuditTimeline({
     };
   }, [documentId, refreshKey]);
 
-  // If real logs exist, map them; otherwise use sample events matching the UI
-  const items: TimelineItemDisplay[] =
-    logs.length > 0 ? logs.map(mapLogToTimeline) : SAMPLE_EVENTS;
+  const items: TimelineItemDisplay[] = logs.map(mapLogToTimeline);
 
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all">
@@ -328,7 +364,20 @@ export default function AuditTimeline({
 
       {/* Timeline List */}
       <div className="relative pt-4">
-        {items.map((item, index) => {
+        {loading && logs.length === 0 ? (
+          <p className="py-6 text-center text-xs text-slate-400">
+            Loading activity timeline...
+          </p>
+        ) : error ? (
+          <p className="py-6 text-center text-xs font-medium text-red-600">
+            {error}
+          </p>
+        ) : items.length === 0 ? (
+          <p className="py-6 text-center text-xs text-slate-500">
+            No audit events recorded yet.
+          </p>
+        ) : (
+          items.map((item, index) => {
           const isFirst = index === 0;
           const isLast = index === items.length - 1;
 
@@ -527,7 +576,8 @@ export default function AuditTimeline({
               </div>
             </div>
           );
-        })}
+        })
+        )}
       </div>
     </div>
   );

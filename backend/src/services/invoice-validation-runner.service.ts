@@ -2,6 +2,7 @@ import prisma from "../config/prisma.js";
 
 import { invoiceExtractionSchema } from "../validators/invoice.validator.js";
 import { createAuditLog } from "./audit.service.js";
+import { createOrUpdateReviewTask } from "./review-task.service.js";
 
 import { validateInvoice } from "./invoice-validation.service.js";
 
@@ -107,4 +108,17 @@ export async function runInvoiceValidation(documentId: string) {
       },
     });
   });
+
+  if (!result.passed) {
+    await createOrUpdateReviewTask({
+      documentId,
+      threadId: `invoice-${documentId}`,
+      reasonCode: "FINANCIAL_VALIDATION",
+      reason: `Financial validation requires review: ${result.decision}`,
+      details: {
+        validationPassed: false,
+        issues: result.issues,
+      },
+    });
+  }
 }

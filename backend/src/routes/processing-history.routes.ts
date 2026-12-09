@@ -67,17 +67,17 @@ router.get("/:documentId/processing-history", async (req, res, next) => {
       | "PROCESSING"
       | "PENDING" = "PENDING";
 
-    if (
+    if (hasFailedStep || document.status === "FAILED") {
+      workflowStatus = "FAILED";
+    } else if (isWaitingForReview) {
+      workflowStatus = "WAITING_FOR_REVIEW";
+    } else if (
       hasCompletedWorkflow ||
       document.status === "COMPLETED" ||
       document.status === "APPROVED" ||
       document.status === "PO_MATCHED"
     ) {
       workflowStatus = "COMPLETED";
-    } else if (isWaitingForReview) {
-      workflowStatus = "WAITING_FOR_REVIEW";
-    } else if (hasFailedStep || document.status === "FAILED") {
-      workflowStatus = "FAILED";
     } else if (isStillProcessing) {
       workflowStatus = "PROCESSING";
     } else if (latestRunSteps.length > 0) {
