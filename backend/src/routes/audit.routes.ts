@@ -36,7 +36,15 @@ router.get(
       where: {
         documentId,
       },
-
+      include: {
+        actor: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
       orderBy: {
         createdAt: "desc",
       },

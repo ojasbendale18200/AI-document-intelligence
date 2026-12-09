@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import authRoutes from "./routes/auth.routes.js";
+import userRoutes from "./routes/user.routes.js";
 import documentRoutes from "./routes/document.routes.js";
 import extractionRoutes from "./routes/extraction.routes.js";
 import invoiceRoutes from "./routes/invoice.routes.js";
@@ -38,6 +39,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/users", userRoutes);
 app.use("/api/documents", documentRoutes);
 app.use("/api/documents", extractionRoutes);
 app.use("/api/documents", invoiceRoutes);

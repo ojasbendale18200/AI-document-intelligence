@@ -17,12 +17,21 @@ router.get(
   "/counts",
   requireAuth,
   requirePermission("REVIEW_VIEW"),
-  async (_req, res, next) => {
+  async (req, res, next) => {
   try {
+    const canSeeAll =
+      req.user!.permissions.includes("REVIEW_ASSIGN") ||
+      req.user!.role === "AUDITOR";
+    const scopeWhere = canSeeAll
+      ? {}
+      : {
+          OR: [{ assignedToId: req.user!.id }, { assignedToId: null }],
+        };
+
     const [pending, inProgress, resolved] = await Promise.all([
-      prisma.reviewTask.count({ where: { status: "PENDING" } }),
-      prisma.reviewTask.count({ where: { status: "IN_PROGRESS" } }),
-      prisma.reviewTask.count({ where: { status: "RESOLVED" } }),
+      prisma.reviewTask.count({ where: { ...scopeWhere, status: "PENDING" } }),
+      prisma.reviewTask.count({ where: { ...scopeWhere, status: "IN_PROGRESS" } }),
+      prisma.reviewTask.count({ where: { ...scopeWhere, status: "RESOLVED" } }),
     ]);
 
     res.status(200).json({
@@ -56,12 +65,27 @@ router.get(
       return;
     }
 
+    const canSeeAll =
+      req.user!.permissions.includes("REVIEW_ASSIGN") ||
+      req.user!.role === "AUDITOR";
+
     const tasks = await prisma.reviewTask.findMany({
       where: {
         status: requestedStatus,
+        ...(canSeeAll
+          ? {}
+          : {
+              OR: [{ assignedToId: req.user!.id }, { assignedToId: null }],
+            }),
       },
 
       include: {
+        assignedTo: {
+          select: { id: true, name: true, email: true },
+        },
+        reviewer: {
+          select: { id: true, name: true, email: true },
+        },
         document: {
           include: {
             invoice: {
@@ -108,6 +132,12 @@ router.get(
       },
 
       include: {
+        assignedTo: {
+          select: { id: true, name: true, email: true },
+        },
+        reviewer: {
+          select: { id: true, name: true, email: true },
+        },
         document: {
           include: {
             invoice: {
@@ -176,6 +206,17 @@ router.post(
         error: "Review task not found.",
       });
 
+      return;
+    }
+
+    if (
+      existingTask.assignedToId &&
+      existingTask.assignedToId !== req.user!.id &&
+      !req.user!.permissions.includes("REVIEW_ASSIGN")
+    ) {
+      res.status(403).json({
+        error: "This review task is assigned to another reviewer.",
+      });
       return;
     }
 
@@ -330,5 +371,73 @@ router.post(
     next(error);
   }
 });
+
+// PATCH /api/reviews/:id/assign
+router.patch(
+  "/:id/assign",
+  requireAuth,
+  requirePermission("REVIEW_ASSIGN"),
+  async (req, res, next) => {
+    try {
+      const assignedToId =
+        typeof req.body?.assignedToId === "string" &&
+        req.body.assignedToId.trim() !== ""
+          ? req.body.assignedToId.trim()
+          : null;
+
+      const existingTask = await prisma.reviewTask.findUnique({
+        where: { id: req.params.id },
+      });
+
+      if (!existingTask) {
+        res.status(404).json({ error: "Review task not found." });
+        return;
+      }
+
+      let assigneeName = "Unassigned";
+      if (assignedToId) {
+        const targetUser = await prisma.user.findUnique({
+          where: { id: assignedToId },
+          select: { id: true, name: true, isActive: true },
+        });
+        if (!targetUser || !targetUser.isActive) {
+          res.status(400).json({
+            error: "Target reviewer not found or is inactive.",
+          });
+          return;
+        }
+        assigneeName = targetUser.name;
+      }
+
+      const updated = await prisma.reviewTask.update({
+        where: { id: req.params.id },
+        data: { assignedToId },
+        include: {
+          assignedTo: { select: { id: true, name: true, email: true } },
+        },
+      });
+
+      await createAuditLog({
+        documentId: existingTask.documentId,
+        action: "REVIEW_ASSIGNED",
+        entityType: "REVIEW_TASK",
+        entityId: existingTask.id,
+        actorType: "USER",
+        actorId: req.user!.id,
+        description: assignedToId
+          ? `Review task assigned to ${assigneeName} by ${req.user!.name}`
+          : `Review task unassigned by ${req.user!.name}`,
+        metadata: { assignedToId, assigneeName },
+      });
+
+      res.status(200).json({
+        success: true,
+        data: updated,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 export default router;
