@@ -118,6 +118,7 @@ ${document.extractedText}
 
       create: {
         documentId: document.id,
+        organizationId: document.organizationId,
 
         invoiceNumber: invoiceData.invoiceNumber,
         invoiceDate: invoiceData.invoiceDate,
@@ -193,6 +194,7 @@ ${document.extractedText}
 
   await createAuditLog({
     documentId,
+    organizationId: document.organizationId,
 
     action: "AI_EXTRACTION_COMPLETED",
 

@@ -54,6 +54,7 @@ router.post(
 
     const purchaseOrder = await prisma.purchaseOrder.create({
       data: {
+        organizationId: req.organizationId!,
         poNumber: input.poNumber,
         supplierName: input.supplierName,
         supplierTaxId: input.supplierTaxId ?? null,
@@ -94,6 +95,8 @@ router.post(
 
       return;
     }
+
+    next(error);
   }
 });
 
@@ -101,9 +104,12 @@ router.get(
   "/",
   requireAuth,
   requirePermission("PO_VIEW"),
-  async (_req, res, next) => {
+  async (req, res, next) => {
   try {
     const purchaseOrders = await prisma.purchaseOrder.findMany({
+      where: {
+        organizationId: req.organizationId!,
+      },
       orderBy: {
         createdAt: "desc",
       },
@@ -131,8 +137,11 @@ router.delete(
   requirePermission("PO_DELETE"),
   async (req, res, next) => {
   try {
-    const existing = await prisma.purchaseOrder.findUnique({
-      where: { id: req.params.id },
+    const existing = await prisma.purchaseOrder.findFirst({
+      where: {
+        id: req.params.id,
+        organizationId: req.organizationId!,
+      },
       select: { id: true, poNumber: true },
     });
 

@@ -6,10 +6,14 @@ import {
   getAnalyticsDateRange,
 } from "../utils/analytics-date-filter.js";
 
-export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
+export async function getOverviewAnalytics(
+  organizationId: string,
+  filters: AnalyticsDateFilter,
+) {
   const dateFilter = buildAnalyticsDateWhere(filters);
   const activeDocumentWhere = {
     ...dateFilter,
+    organizationId,
     deletedAt: null,
   };
 
@@ -39,6 +43,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        organizationId,
         document: { deletedAt: null },
         status: "PENDING",
       },
@@ -47,6 +52,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        organizationId,
         document: { deletedAt: null },
         status: "IN_PROGRESS",
       },
@@ -55,6 +61,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        organizationId,
         document: { deletedAt: null },
         status: "RESOLVED",
       },
@@ -63,6 +70,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        organizationId,
         document: { deletedAt: null },
         status: "RESOLVED",
         decision: "APPROVE",
@@ -72,6 +80,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        organizationId,
         document: { deletedAt: null },
         status: "RESOLVED",
         decision: "REJECT",
@@ -81,6 +90,7 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
     prisma.reviewTask.count({
       where: {
         ...dateFilter,
+        organizationId,
         document: { deletedAt: null },
         status: "RESOLVED",
         decision: "CORRECT",
@@ -150,10 +160,12 @@ export async function getOverviewAnalytics(filters: AnalyticsDateFilter) {
 }
 
 export async function getDocumentProcessingAnalytics(
+  organizationId: string,
   filters: AnalyticsDateFilter,
 ) {
   const dateFilter = {
     ...buildAnalyticsDateWhere(filters),
+    organizationId,
     document: { deletedAt: null },
   };
 
@@ -295,11 +307,15 @@ export async function getDocumentProcessingAnalytics(
   };
 }
 
-export async function getFinancialAnalytics(filters: AnalyticsDateFilter) {
+export async function getFinancialAnalytics(
+  organizationId: string,
+  filters: AnalyticsDateFilter,
+) {
   // 1. Build document date filter
   const { startDate, exclusiveEndDate } = getAnalyticsDateRange(filters);
 
   const documentDateFilter = {
+    organizationId,
     document: {
       deletedAt: null,
       ...(startDate || exclusiveEndDate
@@ -424,7 +440,10 @@ export async function getFinancialAnalytics(filters: AnalyticsDateFilter) {
   };
 }
 
-export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
+export async function getTrendsAnalytics(
+  organizationId: string,
+  filters: AnalyticsDateFilter,
+) {
   const { groupBy } = filters;
 
   const { startDate, exclusiveEndDate } = getAnalyticsDateRange(filters);
@@ -448,7 +467,8 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
       DATE_TRUNC(${interval}, "createdAt") AS period,
       COUNT(*) AS count
     FROM "Document"
-    WHERE "deletedAt" IS NULL
+    WHERE "organizationId" = ${organizationId}
+      AND "deletedAt" IS NULL
     ${startCondition}
     ${endCondition}
     GROUP BY period
@@ -468,7 +488,8 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
       status,
       COUNT(*) AS count
     FROM "DocumentProcessingStep"
-    WHERE "documentId" IN (SELECT id FROM "Document" WHERE "deletedAt" IS NULL)
+    WHERE "organizationId" = ${organizationId}
+      AND "documentId" IN (SELECT id FROM "Document" WHERE "organizationId" = ${organizationId} AND "deletedAt" IS NULL)
     ${startCondition}
     ${endCondition}
     GROUP BY period, status
@@ -488,8 +509,9 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
       decision,
       COUNT(*) AS count
     FROM "ReviewTask"
-    WHERE status = 'RESOLVED'
-    AND "documentId" IN (SELECT id FROM "Document" WHERE "deletedAt" IS NULL)
+    WHERE "organizationId" = ${organizationId}
+      AND status = 'RESOLVED'
+      AND "documentId" IN (SELECT id FROM "Document" WHERE "organizationId" = ${organizationId} AND "deletedAt" IS NULL)
     ${startCondition}
     ${endCondition}
     GROUP BY period, decision
@@ -521,7 +543,8 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
     FROM "Invoice" i
     INNER JOIN "Document" d
       ON d.id = i."documentId"
-    WHERE d."deletedAt" IS NULL
+    WHERE d."organizationId" = ${organizationId}
+      AND d."deletedAt" IS NULL
     ${financialStartCondition}
     ${financialEndCondition}
     GROUP BY period, i.currency
@@ -566,9 +589,13 @@ export async function getTrendsAnalytics(filters: AnalyticsDateFilter) {
   };
 }
 
-export async function getReviewAnalytics(filters: AnalyticsDateFilter) {
+export async function getReviewAnalytics(
+  organizationId: string,
+  filters: AnalyticsDateFilter,
+) {
   const dateFilter = {
     ...buildAnalyticsDateWhere(filters),
+    organizationId,
     document: { deletedAt: null },
   };
 

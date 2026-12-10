@@ -17,9 +17,10 @@ router.get(
   try {
     const { documentId } = req.params;
 
-    const document = await prisma.document.findUnique({
+    const document = await prisma.document.findFirst({
       where: {
         id: documentId,
+        organizationId: req.organizationId!,
       },
       select: {
         id: true,
@@ -35,6 +36,7 @@ router.get(
     const auditLogs = await prisma.auditLog.findMany({
       where: {
         documentId,
+        organizationId: req.organizationId!,
       },
       include: {
         actor: {

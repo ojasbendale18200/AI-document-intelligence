@@ -2,15 +2,29 @@ import prisma from "../config/prisma.js";
 
 interface StartProcessingStepInput {
   documentId: string;
+  organizationId?: string;
   stepName: string;
   message?: string;
   attempt?: number;
 }
 
 export async function startProcessingStep(data: StartProcessingStepInput) {
+  let organizationId = data.organizationId;
+  if (!organizationId) {
+    const doc = await prisma.document.findUnique({
+      where: { id: data.documentId },
+      select: { organizationId: true },
+    });
+    if (!doc) {
+      throw new Error("DOCUMENT_NOT_FOUND");
+    }
+    organizationId = doc.organizationId;
+  }
+
   const processingStep = await prisma.documentProcessingStep.create({
     data: {
       documentId: data.documentId,
+      organizationId,
       stepName: data.stepName,
       status: "PROCESSING",
       startedAt: new Date(),
@@ -111,14 +125,28 @@ export async function failProcessingStep(data: FailProcessingStepInput) {
 
 interface SkipProcessingStepInput {
   documentId: string;
+  organizationId?: string;
   stepName: string;
   message: string;
 }
 
 export async function skipProcessingStep(data: SkipProcessingStepInput) {
+  let organizationId = data.organizationId;
+  if (!organizationId) {
+    const doc = await prisma.document.findUnique({
+      where: { id: data.documentId },
+      select: { organizationId: true },
+    });
+    if (!doc) {
+      throw new Error("DOCUMENT_NOT_FOUND");
+    }
+    organizationId = doc.organizationId;
+  }
+
   return prisma.documentProcessingStep.create({
     data: {
       documentId: data.documentId,
+      organizationId,
       stepName: data.stepName,
       status: "SKIPPED",
       message: data.message,

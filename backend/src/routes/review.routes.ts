@@ -23,8 +23,9 @@ router.get(
       req.user!.permissions.includes("REVIEW_ASSIGN") ||
       req.user!.role === "AUDITOR";
     const scopeWhere = canSeeAll
-      ? {}
+      ? { organizationId: req.organizationId! }
       : {
+          organizationId: req.organizationId!,
           OR: [{ assignedToId: req.user!.id }, { assignedToId: null }],
         };
 
@@ -71,6 +72,7 @@ router.get(
 
     const tasks = await prisma.reviewTask.findMany({
       where: {
+        organizationId: req.organizationId!,
         status: requestedStatus,
         ...(canSeeAll
           ? {}
@@ -126,9 +128,10 @@ router.get(
   requirePermission("REVIEW_VIEW"),
   async (req, res, next) => {
   try {
-    const task = await prisma.reviewTask.findUnique({
+    const task = await prisma.reviewTask.findFirst({
       where: {
         id: req.params.id,
+        organizationId: req.organizationId!,
       },
 
       include: {
@@ -195,9 +198,10 @@ router.post(
     const reviewTaskId = req.params.id;
 
     // 2. Find the review task.
-    const existingTask = await prisma.reviewTask.findUnique({
+    const existingTask = await prisma.reviewTask.findFirst({
       where: {
         id: reviewTaskId,
+        organizationId: req.organizationId!,
       },
     });
 
@@ -338,6 +342,7 @@ router.post(
 
     await createAuditLog({
       documentId: existingTask.documentId,
+      organizationId: req.organizationId!,
 
       action: `REVIEW_${decision}`,
 
@@ -385,8 +390,11 @@ router.patch(
           ? req.body.assignedToId.trim()
           : null;
 
-      const existingTask = await prisma.reviewTask.findUnique({
-        where: { id: req.params.id },
+      const existingTask = await prisma.reviewTask.findFirst({
+        where: {
+          id: req.params.id,
+          organizationId: req.organizationId!,
+        },
       });
 
       if (!existingTask) {
@@ -396,17 +404,23 @@ router.patch(
 
       let assigneeName = "Unassigned";
       if (assignedToId) {
-        const targetUser = await prisma.user.findUnique({
-          where: { id: assignedToId },
-          select: { id: true, name: true, isActive: true },
+        const targetMembership = await prisma.organizationMember.findFirst({
+          where: {
+            userId: assignedToId,
+            organizationId: req.organizationId!,
+            user: { isActive: true },
+          },
+          include: {
+            user: { select: { id: true, name: true, isActive: true } },
+          },
         });
-        if (!targetUser || !targetUser.isActive) {
+        if (!targetMembership || !targetMembership.user.isActive) {
           res.status(400).json({
-            error: "Target reviewer not found or is inactive.",
+            error: "Target reviewer not found in this organization or is inactive.",
           });
           return;
         }
-        assigneeName = targetUser.name;
+        assigneeName = targetMembership.user.name;
       }
 
       const updated = await prisma.reviewTask.update({
@@ -419,6 +433,7 @@ router.patch(
 
       await createAuditLog({
         documentId: existingTask.documentId,
+        organizationId: req.organizationId!,
         action: "REVIEW_ASSIGNED",
         entityType: "REVIEW_TASK",
         entityId: existingTask.id,

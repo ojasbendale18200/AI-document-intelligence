@@ -18,9 +18,10 @@ router.get(
   try {
     const { documentId } = req.params;
 
-    const document = await prisma.document.findUnique({
+    const document = await prisma.document.findFirst({
       where: {
         id: documentId,
+        organizationId: req.organizationId!,
       },
 
       select: {
@@ -39,6 +40,7 @@ router.get(
     const steps = await prisma.documentProcessingStep.findMany({
       where: {
         documentId,
+        organizationId: req.organizationId!,
       },
 
       orderBy: {

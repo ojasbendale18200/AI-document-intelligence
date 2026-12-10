@@ -1,4 +1,5 @@
 import { Router } from "express";
+import prisma from "../config/prisma.js";
 import {
   extractDocumentText,
   PdfExtractionError,
@@ -16,6 +17,15 @@ router.post(
   requirePermission("DOCUMENT_PROCESS"),
   async (req, res, next) => {
   try {
+    const ownedDoc = await prisma.document.findFirst({
+      where: { id: req.params.id, organizationId: req.organizationId!, deletedAt: null },
+      select: { id: true },
+    });
+    if (!ownedDoc) {
+      res.status(404).json({ success: false, message: "Document not found" });
+      return;
+    }
+
     const result = await extractDocumentText(req.params.id);
 
     res.status(200).json({

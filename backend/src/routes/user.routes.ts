@@ -25,16 +25,17 @@ const updateUserSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-// GET /api/users/reviewers — active users who can decide reviews (for assignment dropdown)
+// GET /api/users/reviewers — active users in the organization who can decide reviews
 router.get(
   "/reviewers",
   requireAuth,
   requirePermission("REVIEW_ASSIGN", "USER_MANAGE"),
-  async (_req, res, next) => {
+  async (req, res, next) => {
     try {
-      const reviewers = await prisma.user.findMany({
+      const memberships = await prisma.organizationMember.findMany({
         where: {
-          isActive: true,
+          organizationId: req.organizationId!,
+          user: { isActive: true },
           role: {
             permissions: {
               some: {
@@ -46,34 +47,52 @@ router.get(
           },
         },
         select: {
-          id: true,
-          name: true,
-          email: true,
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
           role: { select: { id: true, name: true } },
         },
-        orderBy: { name: "asc" },
+        orderBy: { user: { name: "asc" } },
       });
 
-      res.status(200).json({ success: true, data: reviewers });
+      res.status(200).json({
+        success: true,
+        data: memberships.map((m) => ({
+          id: m.user.id,
+          name: m.user.name,
+          email: m.user.email,
+          role: m.role,
+        })),
+      });
     } catch (error) {
       next(error);
     }
   },
 );
 
-// GET /api/users/roles — list all roles & permissions
+// GET /api/users/roles — list all roles & permissions with org member counts
 router.get(
   "/roles",
   requireAuth,
   requirePermission("USER_MANAGE"),
-  async (_req, res, next) => {
+  async (req, res, next) => {
     try {
       const roles = await prisma.role.findMany({
         include: {
           permissions: {
             include: { permission: true },
           },
-          _count: { select: { users: true } },
+          _count: {
+            select: {
+              members: {
+                where: { organizationId: req.organizationId! },
+              },
+            },
+          },
         },
         orderBy: { name: "asc" },
       });
@@ -84,7 +103,7 @@ router.get(
           id: r.id,
           name: r.name,
           description: r.description,
-          userCount: r._count.users,
+          userCount: r._count.members,
           permissions: r.permissions.map((p) => p.permission.name),
         })),
       });
@@ -94,35 +113,51 @@ router.get(
   },
 );
 
-// GET /api/users — list all users
+// GET /api/users — list all users in the current organization
 router.get(
   "/",
   requireAuth,
   requirePermission("USER_MANAGE"),
-  async (_req, res, next) => {
+  async (req, res, next) => {
     try {
-      const users = await prisma.user.findMany({
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          isActive: true,
-          roleId: true,
+      const memberships = await prisma.organizationMember.findMany({
+        where: { organizationId: req.organizationId! },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              isActive: true,
+              createdAt: true,
+              updatedAt: true,
+            },
+          },
           role: { select: { id: true, name: true } },
-          createdAt: true,
-          updatedAt: true,
         },
         orderBy: { createdAt: "desc" },
       });
 
-      res.status(200).json({ success: true, data: users });
+      res.status(200).json({
+        success: true,
+        data: memberships.map((m) => ({
+          id: m.user.id,
+          name: m.user.name,
+          email: m.user.email,
+          isActive: m.user.isActive,
+          roleId: m.roleId,
+          role: m.role,
+          createdAt: m.user.createdAt,
+          updatedAt: m.user.updatedAt,
+        })),
+      });
     } catch (error) {
       next(error);
     }
   },
 );
 
-// POST /api/users — create a new user
+// POST /api/users — create a new employee in the current organization
 router.post(
   "/",
   requireAuth,
@@ -147,38 +182,60 @@ router.post(
         return;
       }
 
+      if (role.name === "ADMIN") {
+        res.status(403).json({
+          success: false,
+          message: "Each organization can have only one Admin account.",
+        });
+        return;
+      }
+
       const passwordHash = await bcrypt.hash(parsed.data.password, 10);
 
-      const user = await prisma.user.create({
-        data: {
-          name: parsed.data.name,
-          email: parsed.data.email.toLowerCase(),
-          passwordHash,
-          roleId: parsed.data.roleId,
-          isActive: parsed.data.isActive,
-        },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          isActive: true,
-          roleId: true,
-          role: { select: { id: true, name: true } },
-          createdAt: true,
-        },
+      const created = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            name: parsed.data.name,
+            email: parsed.data.email.toLowerCase(),
+            passwordHash,
+            isActive: parsed.data.isActive,
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            isActive: true,
+            createdAt: true,
+          },
+        });
+
+        await tx.organizationMember.create({
+          data: {
+            userId: user.id,
+            organizationId: req.organizationId!,
+            roleId: role.id,
+          },
+        });
+
+        return {
+          ...user,
+          roleId: role.id,
+          role: { id: role.id, name: role.name },
+        };
       });
 
       await createAuditLog({
+        organizationId: req.organizationId!,
         action: "USER_CREATED",
         entityType: "USER",
-        entityId: user.id,
+        entityId: created.id,
         actorType: "USER",
         actorId: req.user!.id,
-        description: `${req.user!.name} created user ${user.name} (${role.name})`,
-        metadata: { email: user.email, role: role.name },
+        description: `${req.user!.name} created user ${created.name} (${role.name})`,
+        metadata: { email: created.email, role: role.name },
       });
 
-      res.status(201).json({ success: true, data: user });
+      res.status(201).json({ success: true, data: created });
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -195,7 +252,7 @@ router.post(
   },
 );
 
-// PATCH /api/users/:id — update user name, role, or active status
+// PATCH /api/users/:id — update organization member name, role, or active status
 router.patch(
   "/:id",
   requireAuth,
@@ -220,27 +277,83 @@ router.patch(
         return;
       }
 
-      const existing = await prisma.user.findUnique({
-        where: { id: req.params.id },
+      const existingMembership = await prisma.organizationMember.findFirst({
+        where: {
+          userId: req.params.id,
+          organizationId: req.organizationId!,
+        },
+        include: {
+          user: true,
+          role: true,
+        },
       });
-      if (!existing) {
+      if (!existingMembership) {
         res.status(404).json({ success: false, message: "User not found." });
         return;
       }
 
-      const updated = await prisma.user.update({
-        where: { id: req.params.id },
-        data: parsed.data,
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          isActive: true,
-          roleId: true,
-          role: { select: { id: true, name: true } },
-          createdAt: true,
-          updatedAt: true,
-        },
+      if (parsed.data.roleId) {
+        const targetRole = await prisma.role.findUnique({
+          where: { id: parsed.data.roleId },
+        });
+        if (!targetRole) {
+          res.status(400).json({ success: false, message: "Role not found." });
+          return;
+        }
+        if (
+          targetRole.name === "ADMIN" &&
+          existingMembership.role.name !== "ADMIN"
+        ) {
+          res.status(403).json({
+            success: false,
+            message: "Each organization can have only one Admin account.",
+          });
+          return;
+        }
+        if (
+          existingMembership.role.name === "ADMIN" &&
+          targetRole.name !== "ADMIN"
+        ) {
+          res.status(400).json({
+            success: false,
+            message: "Cannot remove the Admin role from the organization's Admin.",
+          });
+          return;
+        }
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const updatedUser = await tx.user.update({
+          where: { id: req.params.id },
+          data: {
+            ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+            ...(parsed.data.isActive !== undefined
+              ? { isActive: parsed.data.isActive }
+              : {}),
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            isActive: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        });
+
+        const updatedMembership = parsed.data.roleId
+          ? await tx.organizationMember.update({
+              where: { id: existingMembership.id },
+              data: { roleId: parsed.data.roleId },
+              include: { role: { select: { id: true, name: true } } },
+            })
+          : { roleId: existingMembership.roleId, role: existingMembership.role };
+
+        return {
+          ...updatedUser,
+          roleId: updatedMembership.roleId,
+          role: { id: updatedMembership.role.id, name: updatedMembership.role.name },
+        };
       });
 
       if (parsed.data.isActive === false) {
@@ -251,6 +364,7 @@ router.patch(
       }
 
       await createAuditLog({
+        organizationId: req.organizationId!,
         action: "USER_UPDATED",
         entityType: "USER",
         entityId: updated.id,

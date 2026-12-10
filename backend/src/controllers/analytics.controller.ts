@@ -31,7 +31,7 @@ export async function getOverviewAnalyticsController(
     const filters = parsed.data;
 
     // 3. Call analytics service
-    const analytics = await getOverviewAnalytics(filters);
+    const analytics = await getOverviewAnalytics(req.organizationId!, filters);
 
     // 4. Return response
     res.status(200).json({
@@ -61,7 +61,10 @@ export async function getDocumentProcessingAnalyticsController(
       return;
     }
 
-    const analytics = await getDocumentProcessingAnalytics(parsed.data);
+    const analytics = await getDocumentProcessingAnalytics(
+      req.organizationId!,
+      parsed.data,
+    );
 
     res.status(200).json({
       success: true,
@@ -90,7 +93,10 @@ export async function getFinancialAnalyticsController(
       return;
     }
 
-    const analytics = await getFinancialAnalytics(parsed.data);
+    const analytics = await getFinancialAnalytics(
+      req.organizationId!,
+      parsed.data,
+    );
 
     res.status(200).json({
       success: true,
@@ -119,7 +125,10 @@ export async function getTrendsAnalyticsController(
       return;
     }
 
-    const analytics = await getTrendsAnalytics(parsed.data);
+    const analytics = await getTrendsAnalytics(
+      req.organizationId!,
+      parsed.data,
+    );
 
     res.status(200).json({
       success: true,
@@ -148,7 +157,10 @@ export async function getReviewAnalyticsController(
       return;
     }
 
-    const analytics = await getReviewAnalytics(parsed.data);
+    const analytics = await getReviewAnalytics(
+      req.organizationId!,
+      parsed.data,
+    );
 
     res.status(200).json({
       success: true,

@@ -53,7 +53,10 @@ export async function matchInvoiceToPurchaseOrder(documentId: string) {
 
   const purchaseOrder = await prisma.purchaseOrder.findUnique({
     where: {
-      poNumber: invoice.purchaseOrderNumber,
+      organizationId_poNumber: {
+        organizationId: invoice.organizationId,
+        poNumber: invoice.purchaseOrderNumber,
+      },
     },
     include: {
       lineItems: true,
@@ -278,6 +281,7 @@ export async function matchInvoiceToPurchaseOrder(documentId: string) {
   if (hasErrors) {
     await createOrUpdateReviewTask({
       documentId,
+      organizationId: invoice.organizationId,
       threadId: `invoice-${documentId}`,
       reasonCode: "PO_MATCHING",
       reason: "Purchase order matching found discrepancies.",

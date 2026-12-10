@@ -25,10 +25,11 @@ router.get(
   "/",
   requireAuth,
   requirePermission("DOCUMENT_VIEW"),
-  async (_req, res, next) => {
+  async (req, res, next) => {
   try {
     const documents = await prisma.document.findMany({
       where: {
+        organizationId: req.organizationId!,
         deletedAt: null,
       },
       include: {
@@ -107,12 +108,14 @@ router.post(
           storageKey: req.file.filename,
           mimeType: detectedType.mime,
           size: req.file.size,
+          organizationId: req.organizationId!,
           uploadedById: req.user?.id ?? null,
         },
       });
 
       await createAuditLog({
         documentId: document.id,
+        organizationId: req.organizationId!,
         action: "INVOICE_UPLOADED",
         entityType: "DOCUMENT",
         entityId: document.id,
@@ -153,9 +156,11 @@ router.get(
   requirePermission("DOCUMENT_VIEW"),
   async (req, res, next) => {
   try {
-    const document = await prisma.document.findUnique({
+    const document = await prisma.document.findFirst({
       where: {
         id: req.params.id,
+        organizationId: req.organizationId!,
+        deletedAt: null,
       },
       select: {
         id: true,
@@ -200,9 +205,10 @@ router.get(
   requirePermission("DOCUMENT_VIEW"),
   async (req, res, next) => {
   try {
-    const document = await prisma.document.findUnique({
+    const document = await prisma.document.findFirst({
       where: {
         id: req.params.id,
+        organizationId: req.organizationId!,
       },
     });
 
@@ -236,8 +242,12 @@ router.post(
   async (req, res, next) => {
   try {
     const documentId = req.params.id;
-    const existing = await prisma.document.findUnique({
-      where: { id: documentId },
+    const existing = await prisma.document.findFirst({
+      where: {
+        id: documentId,
+        organizationId: req.organizationId!,
+        deletedAt: null,
+      },
       select: { id: true, filename: true, status: true },
     });
 
@@ -332,9 +342,10 @@ router.get(
   requirePermission("DOCUMENT_VIEW"),
   async (req, res, next) => {
   try {
-    const document = await prisma.document.findUnique({
+    const document = await prisma.document.findFirst({
       where: {
         id: req.params.id,
+        organizationId: req.organizationId!,
       },
       include: {
         invoice: {
@@ -380,10 +391,13 @@ router.post(
     const document = await prisma.document.create({
       data: {
         filename: validatedData.filename,
+        organizationId: req.organizationId!,
+        uploadedById: req.user?.id ?? null,
       },
     });
     await createAuditLog({
       documentId: document.id,
+      organizationId: req.organizationId!,
 
       action: "INVOICE_UPLOADED",
 
@@ -422,6 +436,23 @@ router.patch(
   try {
     const validatedData = updateDocumentSchema.parse(req.body);
 
+    const existing = await prisma.document.findFirst({
+      where: {
+        id: req.params.id,
+        organizationId: req.organizationId!,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        message: "Document not found",
+      });
+      return;
+    }
+
     const document = await prisma.document.update({
       where: {
         id: req.params.id,
@@ -447,8 +478,11 @@ router.delete(
   requirePermission("DOCUMENT_DELETE"),
   async (req, res, next) => {
   try {
-    const existing = await prisma.document.findUnique({
-      where: { id: req.params.id },
+    const existing = await prisma.document.findFirst({
+      where: {
+        id: req.params.id,
+        organizationId: req.organizationId!,
+      },
       select: { id: true, filename: true, deletedAt: true },
     });
 
@@ -471,6 +505,7 @@ router.delete(
 
     await createAuditLog({
       documentId: existing.id,
+      organizationId: req.organizationId!,
       action: "DOCUMENT_DELETED",
       entityType: "DOCUMENT",
       entityId: existing.id,

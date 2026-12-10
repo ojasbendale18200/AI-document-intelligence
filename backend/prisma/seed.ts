@@ -5,6 +5,8 @@ import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
+const DEMO_ORG_ID = "00000000-0000-0000-0000-000000000001";
+
 const PERMISSIONS: Array<{ name: string; description: string }> = [
   { name: "DOCUMENT_UPLOAD", description: "Upload invoice PDF documents" },
   { name: "DOCUMENT_VIEW", description: "View documents and extracted data" },
@@ -24,7 +26,7 @@ const PERMISSIONS: Array<{ name: string; description: string }> = [
 
 const ROLES: Record<string, { description: string; permissions: string[] }> = {
   ADMIN: {
-    description: "System administrator with full access to users, configuration, and operations.",
+    description: "Organization administrator with full access to users, settings, and operations.",
     permissions: PERMISSIONS.map((p) => p.name),
   },
   FINANCE_MANAGER: {
@@ -107,7 +109,6 @@ async function main() {
     });
     roleMap.set(role.name, role.id);
 
-    // Sync permissions for this role
     await prisma.rolePermission.deleteMany({
       where: { roleId: role.id },
     });
@@ -120,25 +121,52 @@ async function main() {
     });
   }
 
-  console.log("Seeding initial users...");
+  console.log("Seeding demo organization and members...");
   const defaultPasswordHash = await bcrypt.hash("Password@123", 10);
 
+  const createdUsers: Array<{ id: string; email: string; role: string }> = [];
   for (const u of SEED_USERS) {
-    const roleId = roleMap.get(u.role)!;
-    await prisma.user.upsert({
+    const user = await prisma.user.upsert({
       where: { email: u.email },
-      update: { name: u.name, roleId },
+      update: { name: u.name },
       create: {
         name: u.name,
         email: u.email,
         passwordHash: defaultPasswordHash,
-        roleId,
         isActive: true,
+      },
+    });
+    createdUsers.push({ id: user.id, email: user.email, role: u.role });
+  }
+
+  const adminUser = createdUsers.find((u) => u.role === "ADMIN")!;
+  const demoOrg = await prisma.organization.upsert({
+    where: { slug: "inspiron-demo" },
+    update: { name: "Inspiron Demo Corp", isDemo: true, adminUserId: adminUser.id },
+    create: {
+      id: DEMO_ORG_ID,
+      name: "Inspiron Demo Corp",
+      slug: "inspiron-demo",
+      isActive: true,
+      isDemo: true,
+      adminUserId: adminUser.id,
+    },
+  });
+
+  for (const u of createdUsers) {
+    const roleId = roleMap.get(u.role)!;
+    await prisma.organizationMember.upsert({
+      where: { userId: u.id },
+      update: { organizationId: demoOrg.id, roleId },
+      create: {
+        userId: u.id,
+        organizationId: demoOrg.id,
+        roleId,
       },
     });
   }
 
-  console.log("Seed completed: 14 permissions, 5 roles, 5 users.");
+  console.log("Seed completed: 14 permissions, 5 roles, 1 demo organization, 5 members.");
 }
 
 main()

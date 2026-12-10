@@ -2,10 +2,12 @@ import { Router } from "express";
 import { z } from "zod";
 import {
   AuthError,
+  demoLogin,
   getUserProfile,
   loginUser,
   logoutUser,
   refreshUserSession,
+  registerOrganization,
 } from "../services/auth.service.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
 
@@ -16,15 +18,95 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+const registerOrgSchema = z.object({
+  organizationName: z.string().trim().min(2).max(120),
+  adminName: z.string().trim().min(1).max(100),
+  email: z.string().trim().email().max(255),
+  password: z.string().min(6).max(100),
+});
+
+const demoLoginSchema = z.object({
+  role: z
+    .enum(["FINANCE_MANAGER", "REVIEWER", "AUDITOR"])
+    .default("FINANCE_MANAGER"),
+});
+
 const REFRESH_COOKIE_NAME = "refreshToken";
 
 const REFRESH_COOKIE_OPTIONS = {
   httpOnly: true,
   sameSite: "lax" as const,
   secure: process.env.NODE_ENV === "production",
-  maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+  maxAge: 7 * 24 * 60 * 60 * 1000,
   path: "/",
 };
+
+// POST /api/auth/register-org
+router.post("/register-org", async (req, res, next) => {
+  try {
+    const parsed = registerOrgSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        message: "Please provide valid organization, name, email, and password (min 6 chars).",
+        errors: parsed.error.issues,
+      });
+      return;
+    }
+
+    const result = await registerOrganization(parsed.data);
+
+    res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, REFRESH_COOKIE_OPTIONS);
+
+    res.status(201).json({
+      success: true,
+      data: {
+        accessToken: result.accessToken,
+        user: result.user,
+      },
+    });
+  } catch (error) {
+    if (error instanceof AuthError) {
+      res.status(error.statusCode).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+      return;
+    }
+    next(error);
+  }
+});
+
+// POST /api/auth/demo-login
+router.post("/demo-login", async (req, res, next) => {
+  try {
+    const parsed = demoLoginSchema.safeParse(req.body ?? {});
+    const role = parsed.success ? parsed.data.role : "FINANCE_MANAGER";
+
+    const result = await demoLogin(role);
+
+    res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, REFRESH_COOKIE_OPTIONS);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        accessToken: result.accessToken,
+        user: result.user,
+      },
+    });
+  } catch (error) {
+    if (error instanceof AuthError) {
+      res.status(error.statusCode).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+      return;
+    }
+    next(error);
+  }
+});
 
 // POST /api/auth/login
 router.post("/login", async (req, res, next) => {

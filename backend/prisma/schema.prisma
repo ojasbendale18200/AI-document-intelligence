@@ -19,20 +19,26 @@ model Document {
   pageCount Int?
   extractedAt DateTime?
   deletedAt  DateTime?
-  uploadedById String?
-  uploadedBy   User?    @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-   invoice       Invoice?
-   auditLogs     AuditLog[]   
-   processingSteps DocumentProcessingStep[]
+  uploadedById   String?
+  uploadedBy     User?        @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  invoice        Invoice?
+  auditLogs      AuditLog[]
+  processingSteps DocumentProcessingStep[]
+
+  @@index([organizationId])
 }
 
 model Invoice {
 id                  String   @id @default(uuid())
 
-documentId          String   @unique
-document            Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+documentId          String       @unique
+document            Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+organizationId      String
+organization        Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
 invoiceNumber       String?
 invoiceDate         String?
@@ -63,11 +69,15 @@ purchaseOrderMatch  PurchaseOrderMatch?
 
 createdAt           DateTime @default(now())
 updatedAt           DateTime @updatedAt
+
+@@index([organizationId])
 }
 
 model PurchaseOrder {
-id              String   @id @default(uuid())
-poNumber        String   @unique
+id              String       @id @default(uuid())
+poNumber        String
+organizationId  String
+organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
 supplierName    String
 supplierTaxId   String?
@@ -85,6 +95,9 @@ matches         PurchaseOrderMatch[]
 
 createdAt       DateTime @default(now())
 updatedAt       DateTime @updatedAt
+
+@@unique([organizationId, poNumber])
+@@index([organizationId])
 }
 
 model PurchaseOrderLineItem {
@@ -128,7 +141,9 @@ model ReviewTask {
   id              String   @id @default(uuid())
 
   documentId      String
-  document        Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document        Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   // The LangGraph thread associated with this review.
   threadId        String   @unique
@@ -162,13 +177,16 @@ model ReviewTask {
 
   @@index([status, createdAt])
   @@index([documentId])
+  @@index([organizationId])
 }
 
 model AuditLog {
   id          String   @id @default(uuid())
 
-  documentId  String?
-  document    Document? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  documentId     String?
+  document       Document?     @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   action      String
   entityType  String
@@ -184,6 +202,7 @@ model AuditLog {
   createdAt   DateTime @default(now())
 
   @@index([documentId])
+  @@index([organizationId])
   @@index([action])
   @@index([createdAt])
 }
@@ -191,8 +210,10 @@ model AuditLog {
 model DocumentProcessingStep {
   id          String   @id @default(uuid())
 
-  documentId  String
-  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId     String
+  document       Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   stepName    String
   status      String   @default("PENDING")
@@ -211,41 +232,80 @@ model DocumentProcessingStep {
   updatedAt   DateTime @updatedAt
 
   @@index([documentId])
+  @@index([organizationId])
   @@index([documentId, createdAt])
   @@index([stepName, status])
 }
 
-model User {
-  id                String         @id @default(uuid())
-  name              String
-  email             String         @unique
-  passwordHash      String
-  isActive          Boolean        @default(true)
+model Organization {
+  id              String                   @id @default(uuid())
+  name            String
+  slug            String                   @unique
+  isActive        Boolean                  @default(true)
+  isDemo          Boolean                  @default(false)
 
-  roleId            String
-  role              Role           @relation(fields: [roleId], references: [id])
+  adminUserId     String                   @unique
+  admin           User                     @relation("OrganizationAdmin", fields: [adminUserId], references: [id])
 
-  uploadedDocuments Document[]     @relation("DocumentUploader")
-  assignedReviews   ReviewTask[]   @relation("ReviewAssignee")
-  decidedReviews    ReviewTask[]   @relation("ReviewDecider")
-  auditLogs         AuditLog[]     @relation("AuditActor")
-  refreshTokens     RefreshToken[]
+  members         OrganizationMember[]
+  documents       Document[]
+  invoices        Invoice[]
+  purchaseOrders  PurchaseOrder[]
+  reviewTasks     ReviewTask[]
+  auditLogs       AuditLog[]
+  processingSteps DocumentProcessingStep[]
 
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+}
 
+model OrganizationMember {
+  id             String       @id @default(uuid())
+
+  userId         String       @unique
+  organizationId String
+  roleId         String
+
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role           Role         @relation(fields: [roleId], references: [id])
+
+  createdAt      DateTime     @default(now())
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
   @@index([roleId])
 }
 
+model User {
+  id                String               @id @default(uuid())
+  name              String
+  email             String               @unique
+  passwordHash      String
+  isActive          Boolean              @default(true)
+
+  adminOf           Organization?        @relation("OrganizationAdmin")
+  memberships       OrganizationMember[]
+
+  uploadedDocuments Document[]           @relation("DocumentUploader")
+  assignedReviews   ReviewTask[]         @relation("ReviewAssignee")
+  decidedReviews    ReviewTask[]         @relation("ReviewDecider")
+  auditLogs         AuditLog[]           @relation("AuditActor")
+  refreshTokens     RefreshToken[]
+
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+}
+
 model Role {
-  id          String           @id @default(uuid())
-  name        String           @unique
+  id          String               @id @default(uuid())
+  name        String               @unique
   description String?
 
-  users       User[]
+  members     OrganizationMember[]
   permissions RolePermission[]
 
-  createdAt   DateTime         @default(now())
+  createdAt   DateTime             @default(now())
 }
 
 model Permission {

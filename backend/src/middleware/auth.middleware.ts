@@ -9,11 +9,12 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthenticatedUser;
+      organizationId?: string;
     }
   }
 }
 
-export const  requireAuth: RequestHandler<any> = (
+export const requireAuth: RequestHandler<any> = (
   req: Request<any>,
   res: Response,
   next: NextFunction,
@@ -38,7 +39,17 @@ export const  requireAuth: RequestHandler<any> = (
   }
 
   try {
-    req.user = verifyAccessToken(token);
+    const user = verifyAccessToken(token);
+    if (!user.organizationId) {
+      res.status(403).json({
+        success: false,
+        code: "NO_ORGANIZATION",
+        message: "No organization membership associated with this account.",
+      });
+      return;
+    }
+    req.user = user;
+    req.organizationId = user.organizationId;
     next();
   } catch {
     res.status(401).json({
@@ -47,13 +58,13 @@ export const  requireAuth: RequestHandler<any> = (
       message: "Session expired or invalid token.",
     });
   }
-}
+};
 
 export function requirePermission(
   ...requiredPermissions: string[]
 ): RequestHandler<any> {
   return async (req: Request<any>, res: Response, next: NextFunction) => {
-    if (!req.user) {
+    if (!req.user || !req.organizationId) {
       res.status(401).json({
         success: false,
         code: "UNAUTHORIZED",
@@ -70,6 +81,7 @@ export function requirePermission(
     if (!hasPermission) {
       try {
         await createAuditLog({
+          organizationId: req.organizationId,
           action: "AUTHORIZATION_DENIED",
           entityType: "SECURITY",
           actorType: "USER",
@@ -89,7 +101,9 @@ export function requirePermission(
       res.status(403).json({
         success: false,
         code: "FORBIDDEN",
-        message: `You do not have permission to perform this action (requires: ${requiredPermissions.join(" or ")}).`,
+        message: req.user.isDemo
+          ? "This action is disabled in the public demo sandbox. Register your own organization to test full permissions."
+          : `You do not have permission to perform this action (requires: ${requiredPermissions.join(" or ")}).`,
       });
       return;
     }
