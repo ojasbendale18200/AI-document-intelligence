@@ -64,6 +64,18 @@ export default function DocumentDetailPage() {
     void loadDocument();
   }, [loadDocument]);
 
+  useEffect(() => {
+    if (!doc || (doc.status !== "QUEUED" && doc.status !== "PROCESSING")) {
+      return;
+    }
+    const timer = setInterval(() => {
+      void getDocumentById(documentId)
+        .then(setDoc)
+        .catch(() => {});
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [doc, documentId]);
+
   async function runAction(
     step: PipelineStepKey | "pipeline",
     fn: () => Promise<unknown>,

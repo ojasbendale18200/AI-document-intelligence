@@ -4,6 +4,8 @@ export function getStatusClasses(status: string): string {
   switch (status) {
     case "UPLOADED":
       return "bg-slate-100 text-slate-700 border-slate-200";
+    case "QUEUED":
+      return "bg-indigo-50 text-indigo-700 border-indigo-200";
     case "PROCESSING":
     case "TEXT_EXTRACTED":
     case "AI_EXTRACTED":
@@ -32,12 +34,16 @@ interface StatusBadgeProps {
 }
 
 export default function StatusBadge({ status, className = "" }: StatusBadgeProps) {
+  const isAnimated = status === "QUEUED" || status === "PROCESSING";
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getStatusClasses(
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getStatusClasses(
         status
       )} ${className}`}
     >
+      {isAnimated && (
+        <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+      )}
       {status}
     </span>
   );

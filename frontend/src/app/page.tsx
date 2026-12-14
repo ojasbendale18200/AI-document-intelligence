@@ -61,6 +61,24 @@ export default function DocumentsPage() {
     void loadDocuments();
   }, [loadDocuments]);
 
+  const hasActiveJobs = useMemo(
+    () =>
+      documents.some(
+        (d) => d.status === "QUEUED" || d.status === "PROCESSING"
+      ),
+    [documents]
+  );
+
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const timer = setInterval(() => {
+      void getDocuments()
+        .then(setDocuments)
+        .catch(() => {});
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [hasActiveJobs]);
+
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     setBanner(null);
     const file = event.target.files?.[0];
@@ -108,7 +126,7 @@ export default function DocumentsPage() {
         await processDocumentWorkflow(uploaded.id);
         setBanner({
           type: "success",
-          text: `"${uploaded.filename}" uploaded and processed through the AI pipeline.`,
+          text: `"${uploaded.filename}" uploaded and queued for background processing.`,
         });
         await loadDocuments();
         router.push(`/documents/${uploaded.id}`);
@@ -138,7 +156,7 @@ export default function DocumentsPage() {
       await processDocumentWorkflow(doc.id);
       setBanner({
         type: "success",
-        text: `Processing pipeline completed for "${doc.filename}".`,
+        text: `"${doc.filename}" queued for background processing.`,
       });
       await loadDocuments();
     } catch (error) {

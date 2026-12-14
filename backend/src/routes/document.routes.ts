@@ -11,7 +11,10 @@ import { fileTypeFromFile } from "file-type";
 import { documentStorageDirectory, uploadPdf } from "../config/multer.js";
 import path from "node:path";
 import { createAuditLog } from "../services/audit.service.js";
-import { invoiceProcessingGraph } from "../workflows/invoice-processing/invoice-processing.graph.js";
+import {
+  enqueueDocumentProcessing,
+  getDocumentJobStatus,
+} from "../queues/document.queue.js";
 import {
   requireAuth,
   requirePermission,
@@ -102,12 +105,16 @@ router.post(
         return;
       }
 
+      const autoProcess =
+        req.query.autoProcess === "true" || req.body?.autoProcess === "true";
+
       const document = await prisma.document.create({
         data: {
           filename: req.file.originalname,
           storageKey: req.file.filename,
           mimeType: detectedType.mime,
           size: req.file.size,
+          status: autoProcess ? "QUEUED" : "UPLOADED",
           organizationId: req.organizationId!,
           uploadedById: req.user?.id ?? null,
         },
@@ -129,10 +136,26 @@ router.post(
         },
       });
 
+      let jobId: string | undefined;
+      if (autoProcess) {
+        const job = await enqueueDocumentProcessing({
+          documentId: document.id,
+          organizationId: req.organizationId!,
+          userId: req.user?.id ?? null,
+          trigger: "upload",
+        });
+        jobId = job.id ?? undefined;
+      }
+
       res.status(201).json({
         success: true,
-        message: "PDF uploaded successfully",
-        data: document,
+        message: autoProcess
+          ? "PDF uploaded and queued for background processing"
+          : "PDF uploaded successfully",
+        data: {
+          ...document,
+          ...(jobId ? { jobId } : {}),
+        },
       });
     } catch (error) {
       // If saving the database record fails, remove the uploaded file
@@ -234,7 +257,7 @@ router.get(
 });
 
 // POST /api/documents/:id/process
-// Trigger the full LangGraph invoice processing workflow for a document.
+// Enqueue the full LangGraph invoice processing workflow in BullMQ.
 router.post(
   "/:id/process",
   requireAuth,
@@ -261,53 +284,9 @@ router.post(
 
     const threadId = `invoice-${documentId}`;
 
-    // Clear any prior LangGraph checkpoint & invalidate stale downstream results before reprocessing
-    await prisma.$transaction(async (tx) => {
-      const existingInvoice = await tx.invoice.findUnique({
-        where: { documentId },
-        select: { id: true },
-      });
-
-      if (existingInvoice) {
-        await tx.purchaseOrderMatch.deleteMany({
-          where: { invoiceId: existingInvoice.id },
-        });
-        await tx.invoice.update({
-          where: { id: existingInvoice.id },
-          data: {
-            validationPassed: null,
-            validationDecision: null,
-            validationIssues: Prisma.DbNull,
-            validatedAt: null,
-          },
-        });
-      }
-    });
-
-    try {
-      await prisma.$executeRawUnsafe(
-        `DELETE FROM langgraph.checkpoint_writes WHERE thread_id = $1`,
-        threadId,
-      );
-      await prisma.$executeRawUnsafe(
-        `DELETE FROM langgraph.checkpoint_blobs WHERE thread_id = $1`,
-        threadId,
-      );
-      await prisma.$executeRawUnsafe(
-        `DELETE FROM langgraph.checkpoints WHERE thread_id = $1`,
-        threadId,
-      );
-    } catch {
-      // Ignore if checkpointer tables haven't been initialized yet
-    }
-
-    const workflowResult = await invoiceProcessingGraph.invoke(
-      { documentId },
-      { configurable: { thread_id: threadId } },
-    );
-
-    const updatedDocument = await prisma.document.findUnique({
+    const updatedDocument = await prisma.document.update({
       where: { id: documentId },
+      data: { status: "QUEUED" },
       include: {
         invoice: {
           include: {
@@ -320,19 +299,85 @@ router.post(
       },
     });
 
-    res.status(200).json({
+    const job = await enqueueDocumentProcessing({
+      documentId,
+      organizationId: req.organizationId!,
+      userId: req.user?.id ?? null,
+      trigger: "reprocess",
+    });
+
+    await createAuditLog({
+      documentId,
+      organizationId: req.organizationId!,
+      action: "PROCESSING_QUEUED",
+      entityType: "DOCUMENT",
+      entityId: documentId,
+      actorType: "USER",
+      actorId: req.user?.id ?? null,
+      description: `Document ${existing.filename} queued for background processing by ${req.user?.name ?? "User"}`,
+      metadata: {
+        jobId: job.id,
+        threadId,
+      },
+    });
+
+    res.status(202).json({
       success: true,
-      message: "Document processing workflow executed",
+      message: "Document queued for background processing",
       data: {
         document: updatedDocument,
         threadId,
-        workflowResult,
+        jobId: job.id,
       },
     });
   } catch (error) {
     next(error);
   }
 });
+
+// GET /api/documents/:id/job-status
+// Inspect BullMQ background job state alongside PostgreSQL document status.
+router.get(
+  "/:id/job-status",
+  requireAuth,
+  requirePermission("DOCUMENT_VIEW"),
+  async (req, res, next) => {
+    try {
+      const document = await prisma.document.findFirst({
+        where: {
+          id: req.params.id,
+          organizationId: req.organizationId!,
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          status: true,
+        },
+      });
+
+      if (!document) {
+        res.status(404).json({
+          success: false,
+          message: "Document not found",
+        });
+        return;
+      }
+
+      const job = await getDocumentJobStatus(document.id);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          documentId: document.id,
+          documentStatus: document.status,
+          job,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 // GET /api/documents/:id
 // Retrieve one document with extracted invoice and review tasks.

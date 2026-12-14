@@ -1,10 +1,9 @@
 import { Router } from "express";
 
 import prisma from "../config/prisma.js";
-import { Command } from "@langchain/langgraph";
-import { invoiceProcessingGraph } from "../workflows/invoice-processing/invoice-processing.graph.js";
 import { reviewDecisionSchema } from "../validators/review.validator.js";
 import { createAuditLog } from "../services/audit.service.js";
+import { enqueueReviewResumption } from "../queues/document.queue.js";
 import {
   requireAuth,
   requirePermission,
@@ -267,110 +266,40 @@ router.post(
       return;
     }
 
-    // 5. Use the thread ID saved on the review task.
-    const config = {
-      configurable: {
-        thread_id: existingTask.threadId,
-      },
-    };
-
-    // 6. Resume the interrupted LangGraph workflow (if an interrupted checkpoint exists).
-    let workflowResult = null;
-
+    // 5. Enqueue background workflow resumption using the saved LangGraph thread ID.
+    let jobId: string | undefined;
     try {
-      const graphState = await invoiceProcessingGraph.getState(config);
-      if (Array.isArray(graphState?.next) && graphState.next.length > 0) {
-        workflowResult = await invoiceProcessingGraph.invoke(
-          new Command({
-            resume: {
-              decision,
-              comment,
-            },
-          }),
-          config,
-        );
-      }
-    } catch (error) {
-      // The decision is already saved.
-      // Leave the task IN_PROGRESS so the failure can be recovered.
-      console.error(
-        "Review decision was saved, but workflow resumption failed:",
-        error,
-      );
-
-      res.status(503).json({
-        error:
-          "The decision was saved, but the workflow could not be resumed. Recovery is required.",
+      const job = await enqueueReviewResumption({
+        documentId: existingTask.documentId,
+        organizationId: req.organizationId!,
+        userId: req.user?.id ?? null,
         reviewTaskId,
-        status: "IN_PROGRESS",
+        threadId: existingTask.threadId,
+        decision,
+        comment,
       });
-
+      jobId = job.id ?? undefined;
+    } catch (error) {
+      // Revert task back to PENDING if Redis queue is unavailable
+      await prisma.reviewTask.update({
+        where: { id: reviewTaskId },
+        data: {
+          status: "PENDING",
+          decision: null,
+          reviewerComment: null,
+          reviewerId: null,
+        },
+      });
+      next(error);
       return;
     }
 
-    // 7. Map the review decision to the document's business status.
-    const documentStatus =
-      decision === "APPROVE"
-        ? "APPROVED"
-        : decision === "REJECT"
-          ? "REJECTED"
-          : "CORRECTION_REQUIRED";
-
-    // 8. Save the final result to both application records.
-    const updatedTask = await prisma.$transaction(async (tx) => {
-      await tx.document.update({
-        where: {
-          id: existingTask.documentId,
-        },
-
-        data: {
-          status: documentStatus,
-        },
-      });
-
-      return tx.reviewTask.update({
-        where: {
-          id: reviewTaskId,
-        },
-
-        data: {
-          status: "RESOLVED",
-          resolvedAt: new Date(),
-        },
-      });
-    });
-
-    await createAuditLog({
-      documentId: existingTask.documentId,
-      organizationId: req.organizationId!,
-
-      action: `REVIEW_${decision}`,
-
-      entityType: "REVIEW_TASK",
-
-      entityId: existingTask.id,
-
-      actorType: "USER",
-
-      actorId: req.user?.id ?? null,
-
-      description: `Invoice review decision: ${decision} by ${req.user?.name ?? "Reviewer"}`,
-
-      metadata: {
-        decision,
-        comment,
-      },
-    });
-
-    // 9. Return the final response.
-    res.status(200).json({
-      message: "Review decision processed successfully.",
-
-      reviewTask: updatedTask,
-
-      documentStatus,
-
-      workflowResult,
+    // 6. Return 202 Accepted immediately while the worker resumes LangGraph.
+    res.status(202).json({
+      message: "Review decision queued for workflow resumption.",
+      reviewTaskId,
+      status: "IN_PROGRESS",
+      jobId,
     });
   } catch (error) {
     next(error);
