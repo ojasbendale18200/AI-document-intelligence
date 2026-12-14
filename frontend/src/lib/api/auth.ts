@@ -62,6 +62,47 @@ export async function demoLogin(
   return json.data;
 }
 
+export class GoogleOrganizationRequiredError extends Error {
+  constructor(
+    message: string,
+    public readonly email: string,
+    public readonly name: string
+  ) {
+    super(message);
+    this.name = "GoogleOrganizationRequiredError";
+  }
+}
+
+export async function loginWithGoogle(
+  idToken: string,
+  organizationName?: string
+): Promise<{ accessToken: string; user: AuthUser }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/google`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({
+      idToken,
+      ...(organizationName ? { organizationName } : {}),
+    }),
+  });
+
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    if (json.code === "ORGANIZATION_REQUIRED" && json.data?.email) {
+      throw new GoogleOrganizationRequiredError(
+        json.message || "Please enter an organization name to finish setup.",
+        json.data.email,
+        json.data.name || ""
+      );
+    }
+    throw new Error(json.message || "Google sign-in failed.");
+  }
+
+  setAccessToken(json.data.accessToken);
+  return json.data;
+}
+
 export async function logout(): Promise<void> {
   try {
     await fetch(`${getApiBaseUrl()}/api/auth/logout`, {

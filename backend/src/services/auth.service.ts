@@ -1,12 +1,15 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { OAuth2Client } from "google-auth-library";
 import { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { createAuditLog } from "./audit.service.js";
 
 const JWT_ACCESS_SECRET =
   process.env.JWT_ACCESS_SECRET || "dev-access-secret-change-in-production";
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
+const googleClient = GOOGLE_CLIENT_ID ? new OAuth2Client(GOOGLE_CLIENT_ID) : null;
 const ACCESS_TOKEN_EXPIRES_IN = "15m";
 const REFRESH_TOKEN_TTL_DAYS = 7;
 
@@ -33,6 +36,7 @@ export class AuthError extends Error {
     message: string,
     public readonly statusCode: number = 401,
     public readonly code: string = "AUTH_ERROR",
+    public readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "AuthError";
@@ -332,6 +336,14 @@ export async function loginUser(email: string, password: string) {
     );
   }
 
+  if (!user.passwordHash) {
+    throw new AuthError(
+      "This account uses Google Sign-In. Please continue with Google.",
+      401,
+      "GOOGLE_ACCOUNT_ONLY",
+    );
+  }
+
   const passwordValid = await bcrypt.compare(password, user.passwordHash);
   if (!passwordValid) {
     throw new AuthError("Invalid email or password.", 401, "INVALID_CREDENTIALS");
@@ -351,6 +363,214 @@ export async function loginUser(email: string, password: string) {
     description: `${user.name} logged in (${authUser.role})`,
     metadata: { email: user.email, role: authUser.role },
   });
+
+  return {
+    accessToken,
+    refreshToken,
+    user: authUser,
+  };
+}
+
+export async function loginWithGoogle(input: {
+  idToken: string;
+  organizationName?: string;
+}) {
+  if (!googleClient || !GOOGLE_CLIENT_ID) {
+    throw new AuthError(
+      "Google Sign-In is not configured on the server (missing GOOGLE_CLIENT_ID).",
+      503,
+      "GOOGLE_AUTH_NOT_CONFIGURED",
+    );
+  }
+
+  let payload;
+  try {
+    const ticket = await googleClient.verifyIdToken({
+      idToken: input.idToken,
+      audience: GOOGLE_CLIENT_ID,
+    });
+    payload = ticket.getPayload();
+  } catch {
+    throw new AuthError(
+      "Invalid or expired Google credential.",
+      401,
+      "INVALID_GOOGLE_TOKEN",
+    );
+  }
+
+  if (!payload?.sub || !payload.email || !payload.email_verified) {
+    throw new AuthError(
+      "Google account email is missing or not verified.",
+      401,
+      "GOOGLE_EMAIL_UNVERIFIED",
+    );
+  }
+
+  const normalizedEmail = payload.email.trim().toLowerCase();
+  const displayName =
+    payload.name?.trim() || normalizedEmail.split("@")[0] || "Google User";
+  const avatarUrl = payload.picture ?? null;
+
+  const existingUser = await prisma.user.findFirst({
+    where: {
+      OR: [{ googleId: payload.sub }, { email: normalizedEmail }],
+    },
+    include: {
+      memberships: {
+        include: MEMBERSHIP_INCLUDE,
+      },
+    },
+  });
+
+  if (existingUser) {
+    if (!existingUser.isActive) {
+      throw new AuthError(
+        "Your account has been deactivated. Please contact an administrator.",
+        403,
+        "ACCOUNT_DISABLED",
+      );
+    }
+
+    if (!existingUser.googleId || existingUser.avatarUrl !== avatarUrl) {
+      await prisma.user.update({
+        where: { id: existingUser.id },
+        data: {
+          googleId: existingUser.googleId ?? payload.sub,
+          avatarUrl,
+        },
+      });
+    }
+
+    const stripDemo = existingUser.memberships[0]?.organization.isDemo ?? false;
+    const authUser = mapUserToAuthPayload(existingUser, stripDemo);
+    const accessToken = signAccessToken(authUser);
+    const refreshToken = await createRefreshTokenRecord(existingUser.id);
+
+    await createAuditLog({
+      organizationId: authUser.organizationId,
+      action: "USER_LOGIN",
+      entityType: "USER",
+      entityId: existingUser.id,
+      actorType: "USER",
+      actorId: existingUser.id,
+      description: `${existingUser.name} logged in with Google (${authUser.role})`,
+      metadata: {
+        email: existingUser.email,
+        role: authUser.role,
+        provider: "google",
+      },
+    });
+
+    return {
+      accessToken,
+      refreshToken,
+      user: authUser,
+    };
+  }
+
+  const orgName = input.organizationName?.trim();
+  if (!orgName) {
+    throw new AuthError(
+      "No account found for this Google email. Please enter an organization name to create your workspace.",
+      404,
+      "ORGANIZATION_REQUIRED",
+      {
+        email: normalizedEmail,
+        name: displayName,
+      },
+    );
+  }
+
+  const adminRole = await prisma.role.findUnique({
+    where: { name: "ADMIN" },
+    include: {
+      permissions: {
+        include: { permission: true },
+      },
+    },
+  });
+
+  if (!adminRole) {
+    throw new AuthError(
+      "ADMIN role is not configured. Please run database seed.",
+      500,
+      "ROLE_NOT_FOUND",
+    );
+  }
+
+  let slug = slugifyOrgName(orgName);
+  const existingSlug = await prisma.organization.findUnique({
+    where: { slug },
+    select: { id: true },
+  });
+  if (existingSlug) {
+    slug = `${slug}-${crypto.randomBytes(2).toString("hex")}`;
+  }
+
+  const { user, org } = await prisma.$transaction(async (tx) => {
+    const createdUser = await tx.user.create({
+      data: {
+        name: displayName,
+        email: normalizedEmail,
+        googleId: payload.sub,
+        avatarUrl,
+        passwordHash: null,
+        isActive: true,
+      },
+    });
+
+    const createdOrg = await tx.organization.create({
+      data: {
+        name: orgName,
+        slug,
+        isActive: true,
+        isDemo: false,
+        adminUserId: createdUser.id,
+      },
+    });
+
+    await tx.organizationMember.create({
+      data: {
+        userId: createdUser.id,
+        organizationId: createdOrg.id,
+        roleId: adminRole.id,
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        organizationId: createdOrg.id,
+        action: "ORGANIZATION_CREATED",
+        entityType: "ORGANIZATION",
+        entityId: createdOrg.id,
+        actorType: "USER",
+        actorId: createdUser.id,
+        description: `${createdUser.name} created organization ${createdOrg.name} via Google Sign-In`,
+        metadata: {
+          organizationName: createdOrg.name,
+          slug: createdOrg.slug,
+          provider: "google",
+        } as Prisma.InputJsonValue,
+      },
+    });
+
+    return { user: createdUser, org: createdOrg };
+  });
+
+  const authUser: AuthenticatedUser = {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: adminRole.name,
+    organizationId: org.id,
+    organizationName: org.name,
+    organizationSlug: org.slug,
+    isDemo: false,
+    permissions: adminRole.permissions.map((rp) => rp.permission.name),
+  };
+
+  const accessToken = signAccessToken(authUser);
+  const refreshToken = await createRefreshTokenRecord(user.id);
 
   return {
     accessToken,

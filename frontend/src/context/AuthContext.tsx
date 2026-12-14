@@ -11,6 +11,7 @@ import {
   demoLogin as apiDemoLogin,
   fetchCurrentUser,
   login as apiLogin,
+  loginWithGoogle as apiLoginWithGoogle,
   logout as apiLogout,
   registerOrganization as apiRegisterOrganization,
 } from "@/src/lib/api/auth";
@@ -20,6 +21,10 @@ interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<AuthUser>;
+  loginWithGoogle: (
+    idToken: string,
+    organizationName?: string
+  ) => Promise<AuthUser>;
   registerOrganization: (input: {
     organizationName: string;
     adminName: string;
@@ -59,6 +64,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(res.user);
     return res.user;
   }, []);
+
+  const loginWithGoogle = useCallback(
+    async (idToken: string, organizationName?: string) => {
+      const res = await apiLoginWithGoogle(idToken, organizationName);
+      setUser(res.user);
+      return res.user;
+    },
+    []
+  );
 
   const registerOrganization = useCallback(
     async (input: {
@@ -102,6 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         loading,
         login,
+        loginWithGoogle,
         registerOrganization,
         demoLogin,
         logout,

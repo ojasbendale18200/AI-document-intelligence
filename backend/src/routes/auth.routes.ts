@@ -5,6 +5,7 @@ import {
   demoLogin,
   getUserProfile,
   loginUser,
+  loginWithGoogle,
   logoutUser,
   refreshUserSession,
   registerOrganization,
@@ -29,6 +30,11 @@ const demoLoginSchema = z.object({
   role: z
     .enum(["FINANCE_MANAGER", "REVIEWER", "AUDITOR"])
     .default("FINANCE_MANAGER"),
+});
+
+const googleLoginSchema = z.object({
+  idToken: z.string().min(10),
+  organizationName: z.string().trim().min(2).max(120).optional(),
 });
 
 const REFRESH_COOKIE_NAME = "refreshToken";
@@ -101,6 +107,44 @@ router.post("/demo-login", async (req, res, next) => {
         success: false,
         code: error.code,
         message: error.message,
+      });
+      return;
+    }
+    next(error);
+  }
+});
+
+// POST /api/auth/google
+router.post("/google", async (req, res, next) => {
+  try {
+    const parsed = googleLoginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        message: "Please provide a valid Google credential.",
+        errors: parsed.error.issues,
+      });
+      return;
+    }
+
+    const result = await loginWithGoogle(parsed.data);
+
+    res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, REFRESH_COOKIE_OPTIONS);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        accessToken: result.accessToken,
+        user: result.user,
+      },
+    });
+  } catch (error) {
+    if (error instanceof AuthError) {
+      res.status(error.statusCode).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+        ...(error.details ? { data: error.details } : {}),
       });
       return;
     }
