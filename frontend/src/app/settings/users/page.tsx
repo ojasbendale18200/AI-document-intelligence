@@ -35,8 +35,9 @@ export default function UserManagementPage() {
       const [uList, rList] = await Promise.all([getUsers(), getRoles()]);
       setUsers(uList);
       setRoles(rList);
-      if (rList.length > 0 && !roleId) {
-        setRoleId(rList[0].id);
+      const assignable = rList.filter((r) => r.name !== "ADMIN");
+      if (assignable.length > 0 && !roleId) {
+        setRoleId(assignable[0].id);
       }
     } catch (err) {
       setBanner({
@@ -178,6 +179,10 @@ export default function UserManagementPage() {
               <tbody className="divide-y divide-slate-100">
                 {users.map((u) => {
                   const isSelf = u.id === currentUser?.id;
+                  const isOrgAdmin = u.role.name === "ADMIN";
+                  const rowRoles = isOrgAdmin
+                    ? roles.filter((r) => r.name === "ADMIN")
+                    : roles.filter((r) => r.name !== "ADMIN");
                   return (
                     <tr key={u.id} className="hover:bg-slate-50/70">
                       <td className="py-3.5 pr-4 font-semibold text-slate-900">
@@ -194,12 +199,13 @@ export default function UserManagementPage() {
                       <td className="py-3.5 pr-4">
                         <select
                           value={u.roleId}
+                          disabled={isOrgAdmin}
                           onChange={(e) =>
                             void handleRoleChange(u, e.target.value)
                           }
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none"
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed"
                         >
-                          {roles.map((r) => (
+                          {rowRoles.map((r) => (
                             <option key={r.id} value={r.id}>
                               {r.name.replace("_", " ")}
                             </option>
@@ -311,11 +317,13 @@ export default function UserManagementPage() {
                   onChange={(e) => setRoleId(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 >
-                  {roles.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name.replace("_", " ")}
-                    </option>
-                  ))}
+                  {roles
+                    .filter((r) => r.name !== "ADMIN")
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name.replace("_", " ")}
+                      </option>
+                    ))}
                 </select>
               </div>
             </div>

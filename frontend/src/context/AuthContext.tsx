@@ -8,9 +8,11 @@ import {
   useState,
 } from "react";
 import {
+  demoLogin as apiDemoLogin,
   fetchCurrentUser,
   login as apiLogin,
   logout as apiLogout,
+  registerOrganization as apiRegisterOrganization,
 } from "@/src/lib/api/auth";
 import type { AuthUser } from "@/src/types/auth";
 
@@ -18,6 +20,15 @@ interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<AuthUser>;
+  registerOrganization: (input: {
+    organizationName: string;
+    adminName: string;
+    email: string;
+    password: string;
+  }) => Promise<AuthUser>;
+  demoLogin: (
+    role?: "FINANCE_MANAGER" | "REVIEWER" | "AUDITOR"
+  ) => Promise<AuthUser>;
   logout: () => Promise<void>;
   hasPermission: (permission: string) => boolean;
 }
@@ -49,6 +60,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return res.user;
   }, []);
 
+  const registerOrganization = useCallback(
+    async (input: {
+      organizationName: string;
+      adminName: string;
+      email: string;
+      password: string;
+    }) => {
+      const res = await apiRegisterOrganization(input);
+      setUser(res.user);
+      return res.user;
+    },
+    []
+  );
+
+  const demoLogin = useCallback(
+    async (role: "FINANCE_MANAGER" | "REVIEWER" | "AUDITOR" = "FINANCE_MANAGER") => {
+      const res = await apiDemoLogin(role);
+      setUser(res.user);
+      return res.user;
+    },
+    []
+  );
+
   const logout = useCallback(async () => {
     await apiLogout();
     setUser(null);
@@ -64,7 +98,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, logout, hasPermission }}
+      value={{
+        user,
+        loading,
+        login,
+        registerOrganization,
+        demoLogin,
+        logout,
+        hasPermission,
+      }}
     >
       {children}
     </AuthContext.Provider>

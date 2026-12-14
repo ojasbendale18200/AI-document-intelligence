@@ -3,6 +3,10 @@ export interface AuthUser {
   name: string;
   email: string;
   role: string;
+  organizationId: string;
+  organizationName: string;
+  organizationSlug: string;
+  isDemo: boolean;
   permissions: string[];
 }
 

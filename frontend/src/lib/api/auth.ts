@@ -21,6 +21,47 @@ export async function login(
   return json.data;
 }
 
+export async function registerOrganization(input: {
+  organizationName: string;
+  adminName: string;
+  email: string;
+  password: string;
+}): Promise<{ accessToken: string; user: AuthUser }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/register-org`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(input),
+  });
+
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Failed to register organization.");
+  }
+
+  setAccessToken(json.data.accessToken);
+  return json.data;
+}
+
+export async function demoLogin(
+  role: "FINANCE_MANAGER" | "REVIEWER" | "AUDITOR" = "FINANCE_MANAGER"
+): Promise<{ accessToken: string; user: AuthUser }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/auth/demo-login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ role }),
+  });
+
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Demo login failed.");
+  }
+
+  setAccessToken(json.data.accessToken);
+  return json.data;
+}
+
 export async function logout(): Promise<void> {
   try {
     await fetch(`${getApiBaseUrl()}/api/auth/logout`, {
