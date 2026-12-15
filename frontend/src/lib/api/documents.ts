@@ -141,3 +141,20 @@ export async function getDocumentJobStatus(
   }
   return json.data;
 }
+
+export async function reindexAllDocuments(force = false): Promise<{
+  totalCandidates: number;
+  indexedCount: number;
+  failedCount: number;
+  totalChunks: number;
+}> {
+  const res = await apiFetch(
+    `/api/documents/reindex-all${force ? "?force=true" : ""}`,
+    { method: "POST" }
+  );
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Failed to index documents.");
+  }
+  return json.data;
+}
