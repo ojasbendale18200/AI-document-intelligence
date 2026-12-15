@@ -21,6 +21,7 @@ const PERMISSIONS: Array<{ name: string; description: string }> = [
   { name: "REVIEW_ASSIGN", description: "Assign review tasks to reviewers" },
   { name: "ANALYTICS_VIEW", description: "View analytics dashboard and reports" },
   { name: "AUDIT_VIEW", description: "View audit timeline logs" },
+  { name: "ASSISTANT_QUERY", description: "Ask AI Document Assistant questions over organization documents" },
   { name: "USER_MANAGE", description: "Create, edit, and activate/deactivate users and roles" },
 ];
 
@@ -45,6 +46,7 @@ const ROLES: Record<string, { description: string; permissions: string[] }> = {
       "REVIEW_ASSIGN",
       "ANALYTICS_VIEW",
       "AUDIT_VIEW",
+      "ASSISTANT_QUERY",
     ],
   },
   FINANCE_USER: {
@@ -55,6 +57,7 @@ const ROLES: Record<string, { description: string; permissions: string[] }> = {
       "DOCUMENT_PROCESS",
       "PO_VIEW",
       "ANALYTICS_VIEW",
+      "ASSISTANT_QUERY",
     ],
   },
   REVIEWER: {
@@ -65,6 +68,7 @@ const ROLES: Record<string, { description: string; permissions: string[] }> = {
       "REVIEW_DECIDE",
       "ANALYTICS_VIEW",
       "AUDIT_VIEW",
+      "ASSISTANT_QUERY",
     ],
   },
   AUDITOR: {
@@ -75,6 +79,7 @@ const ROLES: Record<string, { description: string; permissions: string[] }> = {
       "REVIEW_VIEW",
       "ANALYTICS_VIEW",
       "AUDIT_VIEW",
+      "ASSISTANT_QUERY",
     ],
   },
 };
