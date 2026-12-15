@@ -151,6 +151,16 @@ function ReviewDetailsContent() {
   }, [loadTask]);
 
   useEffect(() => {
+    if (task?.status !== "IN_PROGRESS") return;
+    const timer = setInterval(() => {
+      void getReviewById(reviewTaskId)
+        .then(setTask)
+        .catch(() => {});
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [task?.status, reviewTaskId]);
+
+  useEffect(() => {
     if (!hasPermission("REVIEW_ASSIGN")) return;
     void getAvailableReviewers()
       .then(setReviewers)
@@ -333,6 +343,16 @@ function ReviewDetailsContent() {
       </div>
 
       {/* ── Top Summary Header Card ─────────── */}
+      {task.status === "IN_PROGRESS" && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-semibold text-indigo-800">
+          <span className="h-2 w-2 rounded-full bg-indigo-600 animate-pulse" />
+          <span>
+            Decision submitted — resuming LangGraph workflow in the background.
+            This page will update automatically once resolved.
+          </span>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs">
         <div className="flex flex-wrap items-center gap-6 sm:gap-10">
           {/* Invoice Number & Supplier */}

@@ -52,6 +52,23 @@ export default function ReviewsPage() {
     void loadReviews();
   }, [loadReviews]);
 
+  useEffect(() => {
+    const hasInProgress =
+      (counts?.IN_PROGRESS ?? 0) > 0 || status === "IN_PROGRESS";
+    if (!hasInProgress) return;
+
+    const timer = setInterval(() => {
+      void Promise.all([getReviews(status), getReviewCounts()])
+        .then(([result, countsResult]) => {
+          setData(result);
+          setCounts(countsResult);
+        })
+        .catch(() => {});
+    }, 2500);
+
+    return () => clearInterval(timer);
+  }, [counts?.IN_PROGRESS, status]);
+
   return (
     <>
       <header style={{ marginBottom: 24 }}>

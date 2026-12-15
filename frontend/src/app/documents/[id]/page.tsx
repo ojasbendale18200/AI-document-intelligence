@@ -17,11 +17,13 @@ import ProcessingHistory from "@/src/components/reviews/ProcessingHistory";
 
 import {
   getDocumentById,
+  getDocumentJobStatus,
   extractDocumentText,
   analyzeDocumentInvoice,
   validateDocumentInvoice,
   matchDocumentPurchaseOrder,
   processDocumentWorkflow,
+  type DocumentJobStatusResponse,
 } from "@/src/lib/api/documents";
 
 import type { DocumentRecord } from "@/src/types/document";
@@ -35,6 +37,8 @@ export default function DocumentDetailPage() {
   const documentId = params.id;
 
   const [doc, setDoc] = useState<DocumentRecord | null>(null);
+  const [jobStatus, setJobStatus] =
+    useState<DocumentJobStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<DetailTab>("invoice");
   const [runningStep, setRunningStep] = useState<
@@ -50,6 +54,16 @@ export default function DocumentDetailPage() {
       setLoading(true);
       const data = await getDocumentById(documentId);
       setDoc(data);
+      if (
+        data.status === "QUEUED" ||
+        data.status === "PROCESSING" ||
+        data.status === "FAILED"
+      ) {
+        const js = await getDocumentJobStatus(documentId).catch(() => null);
+        setJobStatus(js);
+      } else {
+        setJobStatus(null);
+      }
     } catch (err) {
       setBanner({
         type: "error",
@@ -69,8 +83,14 @@ export default function DocumentDetailPage() {
       return;
     }
     const timer = setInterval(() => {
-      void getDocumentById(documentId)
-        .then(setDoc)
+      void Promise.all([
+        getDocumentById(documentId),
+        getDocumentJobStatus(documentId).catch(() => null),
+      ])
+        .then(([data, js]) => {
+          setDoc(data);
+          setJobStatus(js);
+        })
         .catch(() => {});
     }, 2500);
     return () => clearInterval(timer);
@@ -193,7 +213,7 @@ export default function DocumentDetailPage() {
                 void runAction(
                   "pipeline",
                   () => processDocumentWorkflow(doc.id),
-                  "Full LangGraph processing pipeline finished."
+                  "Document queued for background processing."
                 )
               }
               className="rounded-xl bg-[#6d28d9] px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#5b21b6] disabled:opacity-50 transition-colors"
@@ -207,6 +227,40 @@ export default function DocumentDetailPage() {
       </div>
 
       {banner && <BannerAlert type={banner.type} text={banner.text} />}
+
+      {(doc.status === "QUEUED" ||
+        doc.status === "PROCESSING" ||
+        (doc.status === "FAILED" && jobStatus?.job)) && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs font-medium ${
+            doc.status === "FAILED"
+              ? "border-red-200 bg-red-50 text-red-800"
+              : "border-indigo-200 bg-indigo-50 text-indigo-800"
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {doc.status !== "FAILED" && (
+              <span className="h-2 w-2 rounded-full bg-indigo-600 animate-pulse" />
+            )}
+            <span>
+              {doc.status === "FAILED"
+                ? `Background job failed: ${
+                    jobStatus?.job?.failedReason ?? "Unknown error"
+                  }`
+                : doc.status === "QUEUED"
+                  ? "Queued in Redis — waiting for background worker..."
+                  : "Background worker is executing the LangGraph pipeline..."}
+            </span>
+          </div>
+          {jobStatus?.job && (
+            <span className="rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-bold">
+              State: {jobStatus.job.state} • Attempt{" "}
+              {Math.max(1, jobStatus.job.attemptsMade)}/
+              {jobStatus.job.maxAttempts}
+            </span>
+          )}
+        </div>
+      )}
 
       {hasPermission("DOCUMENT_PROCESS") && (
         <PipelineStepControls

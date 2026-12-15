@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter } from "next/navigation";
 import { useAuth } from "@/src/context/AuthContext";
 import BannerAlert from "@/src/components/ui/BannerAlert";
 import ConfirmModal from "@/src/components/ui/ConfirmModal";
@@ -23,7 +22,6 @@ import {
 import type { DocumentRecord } from "@/src/types/document";
 
 export default function DocumentsPage() {
-  const router = useRouter();
   const { hasPermission } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -126,10 +124,9 @@ export default function DocumentsPage() {
         await processDocumentWorkflow(uploaded.id);
         setBanner({
           type: "success",
-          text: `"${uploaded.filename}" uploaded and queued for background processing.`,
+          text: `"${uploaded.filename}" uploaded and queued for background processing. You can continue uploading more PDFs.`,
         });
         await loadDocuments();
-        router.push(`/documents/${uploaded.id}`);
         return;
       }
 

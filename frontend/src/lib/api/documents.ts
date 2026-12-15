@@ -109,6 +109,35 @@ export async function processDocumentWorkflow(id: string) {
   return json.data as {
     document: DocumentRecord;
     threadId: string;
-    workflowResult: unknown;
+    jobId?: string;
   };
+}
+
+export interface DocumentJobStatusResponse {
+  documentId: string;
+  documentStatus: string;
+  job: {
+    jobId: string;
+    name: string;
+    state: string;
+    attemptsMade: number;
+    maxAttempts: number;
+    failedReason: string | null;
+    timestamp: number;
+    processedOn: number | null;
+    finishedOn: number | null;
+  } | null;
+}
+
+export async function getDocumentJobStatus(
+  id: string
+): Promise<DocumentJobStatusResponse> {
+  const res = await apiFetch(`/api/documents/${id}/job-status`, {
+    cache: "no-store",
+  });
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Failed to fetch job status");
+  }
+  return json.data;
 }
