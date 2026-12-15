@@ -18,6 +18,8 @@ model Document {
   reviewTasks ReviewTask[]
   pageCount Int?
   extractedAt DateTime?
+  ragIndexedAt DateTime?
+  ragChunkCount Int @default(0)
   deletedAt  DateTime?
   uploadedById   String?
   uploadedBy     User?        @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
@@ -28,6 +30,7 @@ model Document {
   invoice        Invoice?
   auditLogs      AuditLog[]
   processingSteps DocumentProcessingStep[]
+  chunks         DocumentChunk[]
 
   @@index([organizationId])
 }
@@ -254,6 +257,8 @@ model Organization {
   reviewTasks     ReviewTask[]
   auditLogs       AuditLog[]
   processingSteps DocumentProcessingStep[]
+  documentChunks  DocumentChunk[]
+  chatSessions    ChatSession[]
 
   createdAt       DateTime                 @default(now())
   updatedAt       DateTime                 @updatedAt
@@ -294,6 +299,7 @@ model User {
   decidedReviews    ReviewTask[]         @relation("ReviewDecider")
   auditLogs         AuditLog[]           @relation("AuditActor")
   refreshTokens     RefreshToken[]
+  chatSessions      ChatSession[]
 
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
@@ -338,6 +344,58 @@ model RefreshToken {
   createdAt DateTime  @default(now())
 
   @@index([userId])
+}
+
+model DocumentChunk {
+  id             String       @id @default(uuid())
+  documentId     String
+  document       Document     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  chunkIndex     Int
+  pageNumber     Int?
+  content        String       @db.Text
+  tokenCount     Int          @default(0)
+  embedding      Unsupported("vector(1536)")
+  metadata       Json?
+
+  createdAt      DateTime     @default(now())
+
+  @@unique([documentId, chunkIndex])
+  @@index([organizationId])
+  @@index([documentId])
+}
+
+model ChatSession {
+  id             String        @id @default(uuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title          String        @default("New Chat")
+  messages       ChatMessage[]
+
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organizationId, userId])
+}
+
+model ChatMessage {
+  id            String      @id @default(uuid())
+  sessionId     String
+  session       ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  role          String
+  content       String      @db.Text
+  retrievalMode String?
+  citations     Json?
+
+  createdAt     DateTime    @default(now())
+
+  @@index([sessionId, createdAt])
 }
 
 
