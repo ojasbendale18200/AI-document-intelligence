@@ -21,6 +21,13 @@ const STRUCTURED_PATTERNS = [
   /total spend/i,
   /all invoices/i,
   /list.*documents/i,
+  /\breject/i,
+  /\bapprov/i,
+  /human review/i,
+  /\boverdue\b/i,
+  /due date/i,
+  /\bcompare\b/i,
+  /\bwhy\b/i,
 ];
 
 const VECTOR_ONLY_PATTERNS = [
@@ -71,7 +78,7 @@ async function retrieveContextNode(state: AssistantStateType) {
         })
       : Promise.resolve([]),
     shouldRunStructured
-      ? queryOrganizationStructuredData(state.organizationId)
+      ? queryOrganizationStructuredData(state.organizationId, state.documentIds)
       : Promise.resolve(null),
   ]);
 
@@ -103,4 +110,16 @@ export const assistantGraph = new StateGraph(AssistantState)
   .addEdge("classifyIntent", "retrieveContext")
   .addEdge("retrieveContext", "generateAnswer")
   .addEdge("generateAnswer", END)
+  .compile();
+
+/**
+ * Runs only the intent-classification + retrieval nodes of the LangGraph workflow
+ * so the SSE streaming route can stream tokens directly from OpenAI.
+ */
+export const assistantRetrievalGraph = new StateGraph(AssistantState)
+  .addNode("classifyIntent", classifyIntentNode)
+  .addNode("retrieveContext", retrieveContextNode)
+  .addEdge(START, "classifyIntent")
+  .addEdge("classifyIntent", "retrieveContext")
+  .addEdge("retrieveContext", END)
   .compile();

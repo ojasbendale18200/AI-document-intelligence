@@ -8,18 +8,19 @@ import {
   deleteAssistantSession,
   getAssistantSession,
   getAssistantSessions,
-  queryAssistant,
+  streamAssistantQuery,
 } from "@/src/lib/api/assistant";
-import { reindexAllDocuments } from "@/src/lib/api/documents";
+import { getDocuments, reindexAllDocuments } from "@/src/lib/api/documents";
 import type {
   ChatMessageRecord,
   ChatSessionSummary,
 } from "@/src/types/assistant";
+import type { DocumentRecord } from "@/src/types/document";
 
 const STARTER_PROMPTS = [
   "Show invoices where the invoice amount differs from the purchase order.",
-  "Summarize all documents uploaded this month.",
-  "Which invoices are associated with our purchase orders?",
+  "Why were any invoices rejected or sent for human review?",
+  "Find invoices with overdue payment dates or summarize this month's documents.",
   "What payment terms are mentioned in our uploaded documents?",
 ];
 
@@ -28,6 +29,9 @@ export default function AssistantPage() {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
+  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [showDocPicker, setShowDocPicker] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
   const [question, setQuestion] = useState("");
@@ -51,6 +55,9 @@ export default function AssistantPage() {
   useEffect(() => {
     if (hasPermission("ASSISTANT_QUERY")) {
       void loadSessions();
+      void getDocuments()
+        .then(setDocuments)
+        .catch(() => {});
     }
   }, [hasPermission, loadSessions]);
 
@@ -145,27 +152,55 @@ export default function AssistantPage() {
       content: text,
       createdAt: new Date().toISOString(),
     };
-    setMessages((prev) => [...prev, optimisticUserMsg]);
+    const streamingMsgId = `temp-ai-${Date.now()}`;
+    const placeholderAssistantMsg: ChatMessageRecord = {
+      id: streamingMsgId,
+      role: "assistant",
+      content: "",
+      createdAt: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimisticUserMsg, placeholderAssistantMsg]);
 
     try {
-      const result = await queryAssistant({
-        question: text,
-        ...(activeSessionId ? { sessionId: activeSessionId } : {}),
-      });
-
-      setActiveSessionId(result.sessionId);
-
-      const assistantMsg: ChatMessageRecord = {
-        id: `temp-ai-${Date.now()}`,
-        role: "assistant",
-        content: result.answer,
-        retrievalMode: result.retrievalMode,
-        citations: result.citations,
-        createdAt: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, assistantMsg]);
-      void loadSessions();
+      await streamAssistantQuery(
+        {
+          question: text,
+          ...(activeSessionId ? { sessionId: activeSessionId } : {}),
+          ...(selectedDocIds.length > 0 ? { documentIds: selectedDocIds } : {}),
+        },
+        {
+          onMeta: (meta) => {
+            setActiveSessionId(meta.sessionId);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === streamingMsgId
+                  ? {
+                      ...m,
+                      retrievalMode: meta.retrievalMode,
+                      citations: meta.citations,
+                    }
+                  : m
+              )
+            );
+          },
+          onDelta: (delta) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === streamingMsgId
+                  ? { ...m, content: m.content + delta }
+                  : m
+              )
+            );
+          },
+          onDone: () => {
+            void loadSessions();
+          },
+        }
+      );
     } catch (err) {
+      setMessages((prev) =>
+        prev.filter((m) => m.id !== streamingMsgId || m.content.trim() !== "")
+      );
       setBanner({
         type: "error",
         text:
@@ -389,13 +424,92 @@ export default function AssistantPage() {
             <div ref={messagesEndRef} />
           </div>
 
+          {/* Document Scope / Comparison Selector */}
+          <div className="border-t border-slate-100 px-3.5 pt-2.5 pb-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowDocPicker((v) => !v)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-700 transition-colors"
+              >
+                {selectedDocIds.length > 0
+                  ? `Scoped to ${selectedDocIds.length} document(s)`
+                  : "+ Scope / Compare Documents"}
+              </button>
+
+              {selectedDocIds.map((id) => {
+                const doc = documents.find((d) => d.id === id);
+                return (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1 rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-medium text-indigo-700"
+                  >
+                    <span className="max-w-[140px] truncate">
+                      {doc?.filename ?? id}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedDocIds((prev) =>
+                          prev.filter((item) => item !== id)
+                        )
+                      }
+                      className="hover:text-red-600"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                );
+              })}
+
+              {selectedDocIds.length >= 2 && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => void handleAsk("Compare the selected documents side by side.")}
+                  className="rounded-md bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  Compare Selected →
+                </button>
+              )}
+            </div>
+
+            {showDocPicker && documents.length > 0 && (
+              <div className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 grid grid-cols-1 sm:grid-cols-2 gap-1 shadow-xs">
+                {documents.map((d) => {
+                  const checked = selectedDocIds.includes(d.id);
+                  return (
+                    <label
+                      key={d.id}
+                      className="flex items-center gap-2 rounded-lg px-2 py-1 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setSelectedDocIds((prev) =>
+                            checked
+                              ? prev.filter((id) => id !== d.id)
+                              : [...prev, d.id]
+                          )
+                        }
+                        className="rounded border-slate-300 text-indigo-600"
+                      />
+                      <span className="truncate">{d.filename}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Input Bar */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void handleAsk();
             }}
-            className="border-t border-slate-200 p-3.5 flex items-end gap-2.5"
+            className="p-3.5 pt-2 flex items-end gap-2.5"
           >
             <textarea
               rows={2}
