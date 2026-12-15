@@ -16,6 +16,11 @@ import {
   getDocumentJobStatus,
 } from "../queues/document.queue.js";
 import {
+  indexDocumentForRag,
+  indexOrganizationDocuments,
+  RagIndexingError,
+} from "../services/rag-indexing.service.js";
+import {
   requireAuth,
   requirePermission,
 } from "../middleware/auth.middleware.js";
@@ -168,6 +173,63 @@ router.post(
         }
       }
 
+      next(error);
+    }
+  },
+);
+
+// POST /api/documents/reindex-all
+// Index all extracted documents in the current organization for RAG search.
+router.post(
+  "/reindex-all",
+  requireAuth,
+  requirePermission("DOCUMENT_PROCESS"),
+  async (req, res, next) => {
+    try {
+      const onlyUnindexed = req.query.force !== "true";
+      const result = await indexOrganizationDocuments(
+        req.organizationId!,
+        onlyUnindexed,
+      );
+
+      res.status(200).json({
+        success: true,
+        message: `Indexed ${result.indexedCount} document(s) (${result.totalChunks} chunks).`,
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// POST /api/documents/:id/reindex
+// Re-chunk and re-embed a single document into pgvector.
+router.post(
+  "/:id/reindex",
+  requireAuth,
+  requirePermission("DOCUMENT_PROCESS"),
+  async (req, res, next) => {
+    try {
+      const result = await indexDocumentForRag(
+        req.params.id,
+        req.organizationId!,
+      );
+
+      res.status(200).json({
+        success: true,
+        message: `Indexed ${result.chunkCount} vector chunk(s) for ${result.filename}`,
+        data: result,
+      });
+    } catch (error) {
+      if (error instanceof RagIndexingError) {
+        res.status(error.statusCode).json({
+          success: false,
+          code: error.code,
+          message: error.message,
+        });
+        return;
+      }
       next(error);
     }
   },

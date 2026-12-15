@@ -8,6 +8,7 @@ const pdfParse = pdfParseModule as typeof PDFParse;
 import { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import { createAuditLog } from "./audit.service.js";
+import { indexDocumentForRag } from "./rag-indexing.service.js";
 
 // Keep this aligned with the storage directory used by Multer.
 // This default assumes the backend development server is started
@@ -121,6 +122,17 @@ export async function extractDocumentText(documentId: string) {
       extractedCharacters: parsedPdf.text.length,
     },
   });
+
+  // Automatically index extracted text into pgvector for RAG search
+  try {
+    await indexDocumentForRag(document.id, document.organizationId);
+  } catch (ragError) {
+    console.warn(
+      `[RAG] Auto-indexing skipped/failed for document ${document.id}:`,
+      ragError instanceof Error ? ragError.message : ragError,
+    );
+  }
+
   return {
     document: updatedDocument,
     extractedText,
